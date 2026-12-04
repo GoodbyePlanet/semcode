@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.9.0](https://github.com/GoodbyePlanet/semcode/compare/v1.8.0...v1.9.0) (2026-12-04)
+
+
+### Features
+
+* local Grafana observability stack and dashboard ([#190](https://github.com/GoodbyePlanet/semcode/issues/190)) ([2102169](https://github.com/GoodbyePlanet/semcode/commit/2102169ee329f1ab3a8a2aa9d68526b08693002d))
+
 ## [1.8.0](https://github.com/GoodbyePlanet/semcode/compare/v1.7.2...v1.8.0) (2026-12-04)
 
 
