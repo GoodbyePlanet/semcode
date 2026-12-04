@@ -1,0 +1,15 @@
+# Grafana provisioning for the semcode dashboard, mounted into grafana/otel-lgtm by
+# docker-compose.observability.yml. Dashboards are reloaded from disk, so edits to
+# the JSON show up without a restart; changes made in the Grafana UI are not saved.
+apiVersion: 1
+
+providers:
+  - name: semcode
+    folder: semcode
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /otel-lgtm/semcode-dashboards
+      foldersFromFilesStructure: false

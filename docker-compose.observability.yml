@@ -6,7 +6,8 @@
 # Use via `make docker-up-observability`, add OBSERVABILITY=1 to any docker-* target,
 # or run it directly:
 #   docker compose -f docker-compose.yaml -f docker-compose.observability.yml up -d
-# Grafana: http://localhost:3000 (admin / admin; local only).
+# Grafana: http://localhost:3000 (admin / admin; local only). The semcode dashboard is
+# provisioned under Dashboards → semcode.
 services:
   lgtm:
     image: grafana/otel-lgtm:0.41.2
@@ -18,6 +19,10 @@ services:
       - "127.0.0.1:4318:4318"   # OTLP HTTP
     volumes:
       - lgtm_data:/data
+      # The semcode dashboard: a provider file next to the image's own, and the JSON
+      # it loads (observability/grafana/dashboards/semcode.json; importable by hand too).
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/semcode.yaml:ro
+      - ./observability/grafana/dashboards:/otel-lgtm/semcode-dashboards:ro
 
   semcode:
     environment:
