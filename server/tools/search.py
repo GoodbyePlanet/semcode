@@ -11,6 +11,17 @@ from server.embeddings.bm25 import get_sparse_embedding_provider
 from server.indexer.sources.factory import get_source
 from server.state import get_service_registry, get_store
 from server.store.service_registry import load_effective_services
+from server.telemetry import (
+    CACHE_BYPASS,
+    CACHE_HIT,
+    CACHE_MISS,
+    OUTCOME_EMPTY,
+    OUTCOME_NOT_FOUND,
+    OUTCOME_UPSTREAM_ERROR,
+    record_cache,
+    record_outcome,
+    record_results,
+)
 from server.tools.file_cache import BlobContentCache
 
 logger = logging.getLogger(__name__)
@@ -58,7 +69,9 @@ def register_search_tools(mcp: MCPServer) -> None:
             chunk_tier=chunk_tier,
         )
 
+        record_results(len(results))
         if not results:
+            record_outcome(OUTCOME_EMPTY)
             return "No results found."
 
         lines = [f"Found {len(results)} result(s) for: {query!r}\n"]
@@ -112,7 +125,9 @@ def register_search_tools(mcp: MCPServer) -> None:
             exact=exact,
         )
 
+        record_results(len(results))
         if not results:
+            record_outcome(OUTCOME_EMPTY)
             return f"No symbol found matching `{name}`."
 
         lines = [f"Found {len(results)} symbol(s) matching `{name}`:\n"]
@@ -165,7 +180,9 @@ def register_search_tools(mcp: MCPServer) -> None:
             :limit
         ]
 
+        record_results(len(filtered))
         if not filtered:
+            record_outcome(OUTCOME_EMPTY)
             return f"No usages of `{symbol_name}` found."
 
         lines = [f"Found {len(filtered)} usage(s) of `{symbol_name}`:\n"]
@@ -205,12 +222,14 @@ def register_search_tools(mcp: MCPServer) -> None:
         # Resolve service from the index to find the correct repo and ref
         file_info = await store.get_file_info(file_path)
         if not file_info:
+            record_outcome(OUTCOME_NOT_FOUND)
             return f"File not found in index: `{file_path}`"
 
         service_name = file_info["service"]
         services = await load_effective_services(get_service_registry())
         svc = next((s for s in services if s.name == service_name), None)
         if not svc:
+            record_outcome(OUTCOME_NOT_FOUND)
             return (
                 f"Service `{service_name}` is no longer in config.yaml or the "
                 "dynamic service registry."
@@ -226,6 +245,10 @@ def register_search_tools(mcp: MCPServer) -> None:
         # the cache rather than risk keying on a path whose content can change.
         blob_sha = file_info.get("file_hash")
         content = file_content_cache.get(svc.repo, blob_sha) if blob_sha else None
+        if not blob_sha:
+            record_cache(CACHE_BYPASS)
+        else:
+            record_cache(CACHE_HIT if content is not None else CACHE_MISS)
         if content is None:
             try:
                 raw = await get_source(svc).fetch_file(path_in_repo, svc.ref)
@@ -236,6 +259,7 @@ def register_search_tools(mcp: MCPServer) -> None:
                     svc.source_label,
                     svc.repo,
                 )
+                record_outcome(OUTCOME_UPSTREAM_ERROR)
                 return (
                     f"Failed to fetch `{file_path}` from {svc.source_label} "
                     f"({svc.repo}): {exc}"
@@ -272,4 +296,5 @@ def register_search_tools(mcp: MCPServer) -> None:
                 snippet = "\n".join(lines[start:end])
                 return f"Found `{symbol_name}` near line {i} in `{file_path}`:\n\n```\n{snippet}\n```"
 
+        record_outcome(OUTCOME_NOT_FOUND)
         return f"`{symbol_name}` not found in `{file_path}`."

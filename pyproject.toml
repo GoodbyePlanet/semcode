@@ -37,6 +37,9 @@ dependencies = [
     "httpx>=0.28.0",
     "fastembed>=0.4.0",
     "cachetools>=7.1.7",
+    "opentelemetry-sdk==1.44.0",
+    "opentelemetry-exporter-otlp-proto-http==1.44.0",
+    "opentelemetry-instrumentation-httpx==0.65b0",
 ]
 
 [dependency-groups]

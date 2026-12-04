@@ -34,3 +34,4 @@ config.yaml
 .claude/settings.local.json
 
 memory/
+handoffs/

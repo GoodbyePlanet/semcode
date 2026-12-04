@@ -29,6 +29,11 @@ from server.store.client import is_cleartext_remote
 from server.store.commit_store import CommitStore
 from server.store.qdrant import QdrantStore
 from server.store.service_registry import ServiceRegistry
+from server.telemetry import (
+    make_metrics_middleware,
+    setup_telemetry,
+    shutdown_telemetry,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -76,6 +81,7 @@ async def lifespan(_: MCPServer) -> AsyncIterator[None]:
         pass
     await close_embedding_provider()
     await close_sparse_embedding_provider()
+    shutdown_telemetry()
     logger.info("semcode MCP server stopped.")
 
 
@@ -169,7 +175,19 @@ def _log_auth_posture() -> None:
         )
 
 
+def _register_metrics_middleware() -> None:
+    # Appended after the SDK's OpenTelemetryMiddleware, so its span wraps this one.
+    # Runs after the tools are registered: their names bound gen_ai.tool.name.
+    known_tools = {tool.name for tool in mcp._tool_manager.list_tools()}
+    mcp.middleware.append(
+        make_metrics_middleware(known_tools, transport=settings.mcp_transport)
+    )
+
+
 def main() -> None:
+    # Before anything creates an httpx client, so the httpx instrumentation sees it.
+    setup_telemetry()
+
     from server.prompts.service import register_service_prompts
     from server.prompts.system import register_system_prompts
     from server.routes.reindex import register_http_routes
@@ -185,6 +203,7 @@ def main() -> None:
     register_service_prompts(mcp)
     register_system_prompts(mcp)
     register_http_routes(mcp)
+    _register_metrics_middleware()
     _log_auth_posture()
 
     if settings.mcp_transport in _HTTP_TRANSPORTS:

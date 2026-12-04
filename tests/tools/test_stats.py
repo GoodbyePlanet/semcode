@@ -11,7 +11,7 @@ def _tool(name: str):
     return get_tool(register_stats_tools, name)
 
 
-async def test_list_indexed_services_reports_when_empty() -> None:
+async def test_list_indexed_services_reports_when_empty(call_state: dict) -> None:
     list_indexed_services = _tool("list_indexed_services")
     store = AsyncMock()
     store.get_service_stats.return_value = []
@@ -20,6 +20,7 @@ async def test_list_indexed_services_reports_when_empty() -> None:
         result = await list_indexed_services()
 
     assert "No services indexed yet" in result
+    assert call_state["outcome"] == "empty"
 
 
 async def test_list_indexed_services_formats_stats_sorted_by_name() -> None:
@@ -49,7 +50,7 @@ async def test_list_indexed_services_formats_stats_sorted_by_name() -> None:
     assert "Chunks: 10" in result
 
 
-async def test_index_stats_reports_qdrant_error() -> None:
+async def test_index_stats_reports_qdrant_error(call_state: dict) -> None:
     index_stats = _tool("index_stats")
     store = AsyncMock()
     store.collection_info.side_effect = RuntimeError("connection refused")
@@ -63,6 +64,7 @@ async def test_index_stats_reports_qdrant_error() -> None:
 
     assert "Could not reach Qdrant" in result
     assert "connection refused" in result
+    assert call_state["outcome"] == "upstream_error"
 
 
 async def test_index_stats_includes_provider_endpoint() -> None:
