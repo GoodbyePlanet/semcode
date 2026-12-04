@@ -21,6 +21,7 @@ from server.telemetry import (
     record_cache,
     record_outcome,
     record_results,
+    retrieval_span,
 )
 from server.tools.file_cache import BlobContentCache
 
@@ -59,15 +60,18 @@ def register_search_tools(mcp: MCPServer) -> None:
         sparse_embedder = get_sparse_embedding_provider()
         store = get_store()
 
-        dense_vector = await embedder.embed_query(query)
-        sparse_vector = await sparse_embedder.embed_query(query)
-        results = await store.search(
-            dense_vector=dense_vector,
-            sparse_vector=sparse_vector,
-            limit=limit,
-            service=service,
-            chunk_tier=chunk_tier,
-        )
+        with retrieval_span(
+            limit, query, capture_content=settings.telemetry_capture_content
+        ):
+            dense_vector = await embedder.embed_query(query)
+            sparse_vector = await sparse_embedder.embed_query(query)
+            results = await store.search(
+                dense_vector=dense_vector,
+                sparse_vector=sparse_vector,
+                limit=limit,
+                service=service,
+                chunk_tier=chunk_tier,
+            )
 
         record_results(len(results))
         if not results:
@@ -167,14 +171,17 @@ def register_search_tools(mcp: MCPServer) -> None:
         store = get_store()
 
         query = f"code that uses or references {symbol_name}"
-        dense_vector = await embedder.embed_query(query)
-        sparse_vector = await sparse_embedder.embed_query(query)
-        results = await store.search(
-            dense_vector=dense_vector,
-            sparse_vector=sparse_vector,
-            limit=limit + USAGE_OVERFETCH,
-            service=service,
-        )
+        with retrieval_span(
+            limit, query, capture_content=settings.telemetry_capture_content
+        ):
+            dense_vector = await embedder.embed_query(query)
+            sparse_vector = await sparse_embedder.embed_query(query)
+            results = await store.search(
+                dense_vector=dense_vector,
+                sparse_vector=sparse_vector,
+                limit=limit + USAGE_OVERFETCH,
+                service=service,
+            )
 
         filtered = [r for r in results if r.payload.get("symbol_name") != symbol_name][
             :limit

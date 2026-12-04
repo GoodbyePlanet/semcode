@@ -73,6 +73,45 @@
             "$__all"
           ]
         }
+      },
+      {
+        "name": "purpose",
+        "label": "Embedding purpose",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(gen_ai_client_embeddings_duration_seconds_count, semcode_embedding_purpose)",
+          "refId": "purpose-var"
+        },
+        "definition": "label_values(gen_ai_client_embeddings_duration_seconds_count, semcode_embedding_purpose)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "embedding_price",
+        "label": "Embedding price (USD / 1M tokens)",
+        "type": "textbox",
+        "query": "0",
+        "current": {
+          "text": "0",
+          "value": "0"
+        },
+        "description": "Your embedding provider's price per million input tokens, for the cost estimate."
       }
     ]
   },
@@ -1056,7 +1095,7 @@
     },
     {
       "type": "row",
-      "title": "Dependencies",
+      "title": "Embeddings",
       "id": 17,
       "collapsed": false,
       "panels": [],
@@ -1068,10 +1107,495 @@
       }
     },
     {
+      "type": "stat",
+      "title": "Embedding tokens",
+      "description": "Input tokens the embedding provider reported, for indexing, history and search queries.",
+      "id": 18,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 41
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(gen_ai_client_embeddings_operation_input_tokens_sum{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Estimated embedding cost",
+      "description": "Embedding tokens × the 'Embedding price' variable at the top (USD per 1M tokens). It is 0 until you set your provider's price.",
+      "id": 19,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 41
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(gen_ai_client_embeddings_operation_input_tokens_sum{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__range])) / 1e6 * $embedding_price",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Embedding requests",
+      "description": "Embedding API requests (one per batch).",
+      "id": 20,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 41
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(gen_ai_client_embeddings_duration_seconds_count{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Retries",
+      "description": "Outbound requests retried after a rate limit, 5xx or transport error (embedding API, GitHub, GitLab).",
+      "id": 21,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 41
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(semcode_retries_total{service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Embedding tokens / min by purpose",
+      "description": "index = code indexing, history = commit indexing, query = search queries.",
+      "id": 22,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 45
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (semcode_embedding_purpose) (rate(gen_ai_client_embeddings_operation_input_tokens_sum{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{semcode_embedding_purpose}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 30,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Embedding tokens / min by model",
+      "description": "",
+      "id": 23,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 45
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (gen_ai_provider_name, gen_ai_request_model) (rate(gen_ai_client_embeddings_operation_input_tokens_sum{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{gen_ai_provider_name}} {{gen_ai_request_model}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 30,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Embedding request p95 latency",
+      "description": "",
+      "id": 24,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 53
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (semcode_embedding_purpose, le) (rate(gen_ai_client_embeddings_duration_seconds_bucket{service_name=~\"$service\", semcode_embedding_purpose=~\"$purpose\"}[$__rate_interval])))",
+          "legendFormat": "{{semcode_embedding_purpose}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Retries / min",
+      "description": "",
+      "id": 25,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 53
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (semcode_dependency, semcode_retry_reason) (rate(semcode_retries_total{service_name=~\"$service\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{semcode_dependency}} {{semcode_retry_reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 30,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Dependencies",
+      "id": 26,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 61
+      }
+    },
+    {
       "type": "timeseries",
       "title": "Outbound requests / min",
       "description": "Embedding API, GitHub/GitLab and Qdrant (REST), from the httpx instrumentation.",
-      "id": 18,
+      "id": 27,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1080,7 +1604,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 41
+        "y": 62
       },
       "targets": [
         {
@@ -1125,7 +1649,7 @@
       "type": "timeseries",
       "title": "Outbound p95 latency",
       "description": "",
-      "id": 19,
+      "id": 28,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1134,7 +1658,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 41
+        "y": 62
       },
       "targets": [
         {
@@ -1179,7 +1703,7 @@
       "type": "timeseries",
       "title": "Outbound errors / min",
       "description": "4xx/5xx responses (including rate limits) and transport errors. Retried requests count once per attempt.",
-      "id": 20,
+      "id": 29,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1188,7 +1712,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 41
+        "y": 62
       },
       "targets": [
         {
@@ -1233,7 +1757,7 @@
       "type": "stat",
       "title": "File cache hit ratio",
       "description": "get_code_context file-content cache, excluding bypasses (entries without a blob SHA).",
-      "id": 21,
+      "id": 30,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1242,7 +1766,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 49
+        "y": 70
       },
       "targets": [
         {
@@ -1293,7 +1817,7 @@
       "type": "timeseries",
       "title": "File cache lookups / min",
       "description": "",
-      "id": 22,
+      "id": 31,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1302,7 +1826,7 @@
         "h": 4,
         "w": 18,
         "x": 6,
-        "y": 49
+        "y": 70
       },
       "targets": [
         {
@@ -1350,20 +1874,20 @@
     {
       "type": "row",
       "title": "Traces",
-      "id": 23,
+      "id": 32,
       "collapsed": false,
       "panels": [],
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 74
       }
     },
     {
       "type": "table",
       "title": "Recent tool calls (Tempo)",
-      "id": 24,
+      "id": 33,
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -1373,7 +1897,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 54
+        "y": 75
       },
       "targets": [
         {

@@ -3,9 +3,11 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 
-from server.config import ServiceConfig
+from server.config import ServiceConfig, settings
 from server.tools.search import USAGE_OVERFETCH, register_search_tools
+from tests.conftest import OtelRecorder
 from tests.tools.conftest import StubHit, get_tool
 
 
@@ -639,3 +641,32 @@ async def test_get_code_context_symbol_not_found_anywhere(call_state: dict) -> N
 
     assert result == "`placeOrder` not found in `orders/Order.java`."
     assert call_state["outcome"] == "not_found"
+
+
+@pytest.mark.parametrize("capture", [False, True])
+async def test_search_code_wraps_retrieval_in_a_span(
+    monkeypatch, otel: OtelRecorder, capture: bool
+) -> None:
+    monkeypatch.setattr(settings, "telemetry_capture_content", capture)
+    search_code = _tool("search_code")
+    store = AsyncMock()
+    store.search.return_value = []
+
+    with (
+        patch("server.tools.search.get_embedding_provider") as mock_embedder,
+        patch("server.tools.search.get_sparse_embedding_provider") as mock_sparse,
+        patch("server.tools.search.get_store", return_value=store),
+    ):
+        mock_embedder.return_value.embed_query = AsyncMock(return_value=[0.1])
+        mock_sparse.return_value.embed_query = AsyncMock(return_value=None)
+        await search_code("where are invoices totalled", limit=7)
+
+    [span] = otel.spans("retrieval")
+    assert span.attributes["gen_ai.retrieval.top_k"] == 7
+    assert span.attributes["gen_ai.operation.name"] == "retrieval"
+    if capture:
+        assert span.attributes["gen_ai.retrieval.query.text"] == (
+            "where are invoices totalled"
+        )
+    else:
+        assert "gen_ai.retrieval.query.text" not in span.attributes

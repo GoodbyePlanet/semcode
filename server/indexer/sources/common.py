@@ -12,6 +12,7 @@ import httpx
 
 from server.indexer.sources.base import CommitFile, SourceCommit, SourceFile
 from server.parser.registry import is_supported_path
+from server.telemetry import RETRY_5XX, RETRY_RATE_LIMIT, RETRY_TRANSPORT, record_retry
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,8 @@ async def get_with_retry(
     transport errors use a short fixed backoff, since they carry no such hint and
     usually clear immediately.
     """
+    # Retries are counted per provider: "github" or "gitlab".
+    dependency = label.lower()
     r: httpx.Response | None = None
 
     for attempt in range(ATTEMPTS):
@@ -97,6 +100,7 @@ async def get_with_retry(
         except RETRYABLE_EXCEPTIONS as exc:
             if last_attempt:
                 raise
+            record_retry(dependency, RETRY_TRANSPORT)
             wait = BACKOFF_DELAYS[min(attempt, len(BACKOFF_DELAYS) - 1)]
             logger.warning(
                 "%s request failed (%s: %s) — retrying in %.0fs (attempt %d/%d)",
@@ -113,6 +117,7 @@ async def get_with_retry(
         if r.status_code in rate_limit_statuses:
             if last_attempt:
                 break
+            record_retry(dependency, RETRY_RATE_LIMIT)
             wait = min(rate_limit_wait(r), MAX_RATE_LIMIT_WAIT)
             logger.warning(
                 "%s rate-limited (HTTP %d) — retrying in %.0fs",
@@ -126,6 +131,7 @@ async def get_with_retry(
         if r.status_code >= 500:
             if last_attempt:
                 break
+            record_retry(dependency, RETRY_5XX)
             wait = BACKOFF_DELAYS[min(attempt, len(BACKOFF_DELAYS) - 1)]
             logger.warning(
                 "%s server error (%d) — retrying in %.0fs (attempt %d/%d)",

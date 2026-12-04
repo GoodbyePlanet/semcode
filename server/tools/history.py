@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
+from server.config import settings
 from server.embeddings import get_embedding_provider
 from server.indexer.git_history import GitHistoryPipeline
 from server.state import get_commit_store
@@ -10,6 +11,7 @@ from server.telemetry import (
     OUTCOME_NOT_FOUND,
     record_outcome,
     record_results,
+    retrieval_span,
 )
 from server.tools._services import unknown_service_message
 
@@ -32,10 +34,13 @@ def register_history_tools(mcp: MCPServer) -> None:
         embedder = get_embedding_provider()
         store = get_commit_store()
 
-        query_vector = await embedder.embed_query(query)
-        results = await store.search(
-            query_vector=query_vector, service=service, limit=limit
-        )
+        with retrieval_span(
+            limit, query, capture_content=settings.telemetry_capture_content
+        ):
+            query_vector = await embedder.embed_query(query)
+            results = await store.search(
+                query_vector=query_vector, service=service, limit=limit
+            )
 
         record_results(len(results))
         if not results:

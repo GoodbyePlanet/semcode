@@ -4,7 +4,7 @@ import httpx
 
 from server.config import settings
 from server.embeddings.base import EmbeddingProvider
-from server.embeddings.http_batch import embed_in_batches
+from server.embeddings.http_batch import embed_in_batches, usage_from_body
 
 _API_URL = "https://api.jina.ai/v1/embeddings"
 # Jina's hosted API accepts up to 2048 inputs per request; 128 keeps us
@@ -126,6 +126,9 @@ class JinaApiEmbeddingProvider(EmbeddingProvider):
             batch_size=_BATCH_SIZE,
             make_body=lambda batch: self._make_body(batch, task),
             extract=lambda data: [item["embedding"] for item in data.get("data", [])],
+            system="jina-api",
+            model=self._model,
+            usage=usage_from_body("usage", "total_tokens"),
         )
 
     async def close(self) -> None:

@@ -6,6 +6,7 @@ import respx
 
 import server.indexer.github_source as gh
 from server.indexer.github_source import fetch_blob_content
+from tests.conftest import OtelRecorder
 
 _API = "https://api.github.com"
 _REPO = "owner/repo"
@@ -119,3 +120,25 @@ async def test_client_error_is_not_retried(no_sleep) -> None:
 
     assert route.call_count == 1
     assert no_sleep == []
+
+
+@respx.mock
+async def test_retries_are_counted_for_github(no_sleep, otel: OtelRecorder) -> None:
+    respx.get(_BLOB_URL).mock(
+        side_effect=[
+            httpx.ConnectError("connection reset"),
+            httpx.Response(502),
+            _blob("recovered"),
+        ]
+    )
+
+    await fetch_blob_content("tok", _REPO, "deadbeef")
+
+    by_reason = {
+        p.attributes["semcode.retry.reason"]: p.value
+        for p in otel.points("semcode.retries")
+    }
+    assert by_reason == {"transport": 1, "5xx": 1}
+    assert {
+        p.attributes["semcode.dependency"] for p in otel.points("semcode.retries")
+    } == {"github"}

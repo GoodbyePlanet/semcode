@@ -16,6 +16,7 @@ from server.indexer.pipeline import (
 from server.indexer.sources.github import GitHubSource
 from server.parser.base import CodeSymbol, ParseError
 from server.store.qdrant import SYMBOL_TOKENS_FIELD
+from server.telemetry import current_embedding_purpose
 
 _TRUNCATION_MARKER = "// ... (truncated)"
 
@@ -1002,3 +1003,16 @@ async def test_concurrent_writes_keep_upsert_before_delete_per_file() -> None:
     for path in symbols_by_path:
         ordered = [action for action, p in events if p == path]
         assert ordered == ["upsert", "delete"], path
+
+
+async def test_index_service_embeds_with_index_purpose() -> None:
+    seen: list[str] = []
+    store = AsyncMock()
+    store.ensure_collection.side_effect = lambda: seen.append(
+        current_embedding_purpose()
+    )
+
+    await _make_pipeline(store).index_service("missing")
+
+    assert seen == ["index"]
+    assert current_embedding_purpose() == "query"

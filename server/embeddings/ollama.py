@@ -4,7 +4,7 @@ import httpx
 
 from server.config import settings
 from server.embeddings.base import EmbeddingProvider
-from server.embeddings.http_batch import embed_in_batches
+from server.embeddings.http_batch import embed_in_batches, usage_from_body
 
 _EMBED_PATH = "/api/embed"
 _BATCH_SIZE = 32
@@ -54,6 +54,9 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
             batch_size=_BATCH_SIZE,
             make_body=lambda batch: {"model": self._model, "input": batch},
             extract=lambda data: data.get("embeddings", []),
+            system="ollama",
+            model=self._model,
+            usage=usage_from_body("prompt_eval_count"),
         )
 
     async def embed_query(self, text: str) -> list[float]:

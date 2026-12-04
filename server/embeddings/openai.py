@@ -4,7 +4,7 @@ import httpx
 
 from server.config import settings
 from server.embeddings.base import EmbeddingProvider
-from server.embeddings.http_batch import embed_in_batches
+from server.embeddings.http_batch import embed_in_batches, usage_from_body
 
 # OpenAI accepts up to 2048 inputs per request; 128 is conservative and matches
 # Voyage's cap, so behavior is uniform across providers.
@@ -69,6 +69,9 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             batch_size=_BATCH_SIZE,
             make_body=self._make_body,
             extract=lambda data: [item["embedding"] for item in data.get("data", [])],
+            system="openai",
+            model=self._model,
+            usage=usage_from_body("usage", "prompt_tokens"),
         )
 
     async def embed_query(self, text: str) -> list[float]:

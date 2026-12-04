@@ -4,7 +4,7 @@ import httpx
 
 from server.config import settings
 from server.embeddings.base import EmbeddingProvider
-from server.embeddings.http_batch import embed_in_batches
+from server.embeddings.http_batch import embed_in_batches, usage_from_header
 
 # HuggingFace TEI uses the OpenAI-compatible /embed endpoint
 _EMBED_PATH = "/embed"
@@ -44,6 +44,8 @@ class JinaEmbeddingProvider(EmbeddingProvider):
             batch_size=_BATCH_SIZE,
             make_body=lambda batch: {"inputs": batch},
             extract=self._extract,
+            system="jina",
+            usage=usage_from_header("x-compute-tokens"),
         )
 
     async def embed_query(self, text: str) -> list[float]:
