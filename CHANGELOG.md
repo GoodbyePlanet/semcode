@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.8.0](https://github.com/GoodbyePlanet/semcode/compare/v1.7.2...v1.8.0) (2026-12-04)
+
+
+### Features
+
+* OpenTelemetry metrics for MCP tool calls ([#187](https://github.com/GoodbyePlanet/semcode/issues/187)) ([73c1fde](https://github.com/GoodbyePlanet/semcode/commit/73c1fde02dfa8023c8d9b585353f0f5ef58c404f))
+
 ## [1.7.2](https://github.com/GoodbyePlanet/semcode/compare/v1.7.1...v1.7.2) (2026-12-04)
 
 
