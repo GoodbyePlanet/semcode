@@ -10,10 +10,12 @@ conventions are still at Development status, so a rename should touch one file.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any
@@ -21,7 +23,8 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS, CallToolResult
-from opentelemetry import metrics
+from opentelemetry import metrics, trace
+from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 if TYPE_CHECKING:
@@ -30,7 +33,7 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.trace import Span
+    from opentelemetry.trace import Span, Tracer
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +45,9 @@ METRIC_OPERATION_DURATION = "mcp.server.operation.duration"
 METRIC_TOOL_RESULT_SIZE = "semcode.tool.result.size"
 METRIC_SEARCH_RESULTS = "semcode.search.results"
 METRIC_CACHE_REQUESTS = "semcode.cache.requests"
+METRIC_EMBEDDINGS_DURATION = "gen_ai.client.embeddings.duration"
+METRIC_EMBEDDINGS_INPUT_TOKENS = "gen_ai.client.embeddings.operation.input_tokens"
+METRIC_RETRIES = "semcode.retries"
 
 ATTR_METHOD = "mcp.method.name"
 ATTR_PROTOCOL_VERSION = "mcp.protocol.version"
@@ -51,6 +57,29 @@ ATTR_NETWORK_TRANSPORT = "network.transport"
 ATTR_CLIENT_NAME = "semcode.client.name"
 ATTR_TOOL_OUTCOME = "semcode.tool.outcome"
 ATTR_CACHE_RESULT = "semcode.cache.result"
+ATTR_OPERATION_NAME = "gen_ai.operation.name"
+ATTR_PROVIDER_NAME = "gen_ai.provider.name"
+ATTR_REQUEST_MODEL = "gen_ai.request.model"
+ATTR_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
+ATTR_EMBEDDING_PURPOSE = "semcode.embedding.purpose"
+ATTR_RETRIEVAL_TOP_K = "gen_ai.retrieval.top_k"
+ATTR_RETRIEVAL_QUERY_TEXT = "gen_ai.retrieval.query.text"
+ATTR_DEPENDENCY = "semcode.dependency"
+ATTR_RETRY_REASON = "semcode.retry.reason"
+
+OPERATION_EMBEDDINGS = "embeddings"
+OPERATION_RETRIEVAL = "retrieval"
+
+PURPOSE_QUERY = "query"
+PURPOSE_INDEX = "index"
+PURPOSE_HISTORY = "history"
+
+RETRY_RATE_LIMIT = "rate_limit"
+RETRY_5XX = "5xx"
+RETRY_TRANSPORT = "transport"
+
+# Query text recorded on retrieval spans (only with TELEMETRY_CAPTURE_CONTENT) is cut here.
+MAX_QUERY_TEXT_CHARS = 500
 
 OUTCOME_OK = "ok"
 OUTCOME_EMPTY = "empty"
@@ -86,6 +115,24 @@ RESULT_SIZE_BUCKETS = (
 )
 # The lowest bucket (≤ 0) gives the zero-result rate.
 SEARCH_RESULT_BUCKETS = (0, 1, 2, 5, 10, 20, 50)
+# Semconv buckets for the GenAI embeddings metrics.
+EMBEDDINGS_DURATION_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
+EMBEDDINGS_TOKEN_BUCKETS = (
+    1,
+    4,
+    16,
+    64,
+    256,
+    1024,
+    4096,
+    16384,
+    65536,
+    262144,
+    1048576,
+    4194304,
+    16777216,
+    67108864,
+)
 
 UNKNOWN = "unknown"
 OTHER = "other"
@@ -119,14 +166,17 @@ def _service_version() -> str:
 
 
 class Telemetry:
-    """The instruments semcode records to, built from an injectable meter.
+    """The instruments semcode records to, built from an injectable meter and tracer.
 
     OpenTelemetry's global providers can be set only once per process, so tests
     build their own instance on an in-memory provider and install it with
     `set_telemetry` instead of touching the globals.
     """
 
-    def __init__(self, meter: Meter) -> None:
+    def __init__(self, meter: Meter, tracer: Tracer | None = None) -> None:
+        self.tracer = tracer or trace.get_tracer(
+            INSTRUMENTATION_NAME, _service_version()
+        )
         self.operation_duration = meter.create_histogram(
             METRIC_OPERATION_DURATION,
             unit="s",
@@ -149,6 +199,23 @@ class Telemetry:
             METRIC_CACHE_REQUESTS,
             unit="{request}",
             description="get_code_context file-content cache lookups.",
+        )
+        self.embeddings_duration = meter.create_histogram(
+            METRIC_EMBEDDINGS_DURATION,
+            unit="s",
+            description="Duration of embedding API requests.",
+            explicit_bucket_boundaries_advisory=EMBEDDINGS_DURATION_BUCKETS,
+        )
+        self.embeddings_input_tokens = meter.create_histogram(
+            METRIC_EMBEDDINGS_INPUT_TOKENS,
+            unit="{token}",
+            description="Input tokens per embedding API request, as the provider reports them.",
+            explicit_bucket_boundaries_advisory=EMBEDDINGS_TOKEN_BUCKETS,
+        )
+        self.retries = meter.create_counter(
+            METRIC_RETRIES,
+            unit="{retry}",
+            description="Outbound requests retried after a rate limit, 5xx or transport error.",
         )
 
 
@@ -196,6 +263,109 @@ def record_results(count: int) -> None:
 def record_cache(result: str) -> None:
     """Count one get_code_context cache lookup as hit, miss or bypass."""
     _telemetry.cache_requests.add(1, {ATTR_CACHE_RESULT: result})
+
+
+# --- Embeddings, retrieval and retries --------------------------------------------------
+
+# Which work an embedding request belongs to. It can't be inferred from the method
+# called (several providers implement embed_query with embed_batch), so the indexing
+# pipelines set it; everything else is a search query. ContextVars are copied into
+# tasks created inside, so the pipelines' gather/create_task children inherit it.
+_embedding_purpose: ContextVar[str] = ContextVar(
+    "semcode_embedding_purpose", default=PURPOSE_QUERY
+)
+
+
+def current_embedding_purpose() -> str:
+    return _embedding_purpose.get()
+
+
+def with_embedding_purpose[F: Callable[..., Awaitable[Any]]](
+    purpose: str,
+) -> Callable[[F], F]:
+    """Decorate an async function so embeddings made while it runs carry *purpose*."""
+
+    def decorate(fn: F) -> F:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            token = _embedding_purpose.set(purpose)
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                _embedding_purpose.reset(token)
+
+        return wrapper  # type: ignore[return-value]
+
+    return decorate
+
+
+class EmbeddingCall:
+    """Handle for one embedding request; set `input_tokens` once the response is parsed."""
+
+    def __init__(self) -> None:
+        self.input_tokens: int | None = None
+
+
+@contextmanager
+def embedding_operation(system: str, model: str | None) -> Iterator[EmbeddingCall]:
+    """Wrap one embedding API request in a CLIENT span and record its metrics.
+
+    *system* is the ``EMBEDDINGS_PROVIDER`` value (``gen_ai.provider.name``); *model*
+    is omitted for providers whose model semcode doesn't configure (local TEI).
+    """
+    call = EmbeddingCall()
+    attrs: dict[str, str] = {
+        ATTR_OPERATION_NAME: OPERATION_EMBEDDINGS,
+        ATTR_PROVIDER_NAME: system,
+        ATTR_EMBEDDING_PURPOSE: current_embedding_purpose(),
+    }
+    if model:
+        attrs[ATTR_REQUEST_MODEL] = model
+    name = f"{OPERATION_EMBEDDINGS} {model}" if model else OPERATION_EMBEDDINGS
+    error_type: str | None = None
+    start = time.perf_counter()
+    with _telemetry.tracer.start_as_current_span(
+        name, kind=SpanKind.CLIENT, attributes=attrs
+    ) as span:
+        try:
+            yield call
+        except Exception as exc:
+            error_type = type(exc).__qualname__
+            raise
+        finally:
+            elapsed = time.perf_counter() - start
+            metric_attrs = dict(attrs)
+            if error_type is not None:
+                metric_attrs[ATTR_ERROR_TYPE] = error_type
+                span.set_attribute(ATTR_ERROR_TYPE, error_type)
+            _telemetry.embeddings_duration.record(elapsed, metric_attrs)
+            if call.input_tokens is not None:
+                span.set_attribute(ATTR_USAGE_INPUT_TOKENS, call.input_tokens)
+                _telemetry.embeddings_input_tokens.record(call.input_tokens, attrs)
+
+
+@contextmanager
+def retrieval_span(top_k: int, query: str, *, capture_content: bool) -> Iterator[None]:
+    """Wrap a search (query embedding + vector search) in an INTERNAL ``retrieval`` span.
+
+    The query text is recorded only when *capture_content* is true
+    (``TELEMETRY_CAPTURE_CONTENT``), truncated. Results are never recorded.
+    """
+    attrs: dict[str, str | int] = {
+        ATTR_OPERATION_NAME: OPERATION_RETRIEVAL,
+        ATTR_RETRIEVAL_TOP_K: top_k,
+    }
+    if capture_content:
+        attrs[ATTR_RETRIEVAL_QUERY_TEXT] = query[:MAX_QUERY_TEXT_CHARS]
+    with _telemetry.tracer.start_as_current_span(
+        OPERATION_RETRIEVAL, kind=SpanKind.INTERNAL, attributes=attrs
+    ):
+        yield
+
+
+def record_retry(dependency: str, reason: str) -> None:
+    """Count one retried outbound request (*reason*: rate_limit, 5xx or transport)."""
+    _telemetry.retries.add(1, {ATTR_DEPENDENCY: dependency, ATTR_RETRY_REASON: reason})
 
 
 # --- Middleware ------------------------------------------------------------------------

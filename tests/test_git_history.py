@@ -11,6 +11,7 @@ from server.indexer.git_history import (
     _commit_to_payload,
 )
 from server.indexer.github_source import CommitFile, GitHubCommit
+from server.telemetry import current_embedding_purpose
 
 
 def _commit(
@@ -191,3 +192,22 @@ def test_payload_diff_truncated_flag() -> None:
     payload = _commit_to_payload(_commit(files=files), "svc")
     assert payload["diff_truncated"] is True
     assert len(payload["files"]) == 50
+
+
+async def test_index_service_embeds_with_history_purpose() -> None:
+    seen: list[str] = []
+    store = AsyncMock()
+    store.ensure_collection.side_effect = lambda: seen.append(
+        current_embedding_purpose()
+    )
+    pipeline = GitHistoryPipeline.__new__(GitHistoryPipeline)
+    pipeline._store = store
+    pipeline._registry = _empty_registry()
+
+    with patch.object(
+        type(git_history_module.settings), "load_services", return_value=[]
+    ):
+        await pipeline.index_service("missing")
+
+    assert seen == ["history"]
+    assert current_embedding_purpose() == "query"

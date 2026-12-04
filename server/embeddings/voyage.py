@@ -4,7 +4,7 @@ import httpx
 
 from server.config import settings
 from server.embeddings.base import EmbeddingProvider
-from server.embeddings.http_batch import embed_in_batches
+from server.embeddings.http_batch import embed_in_batches, usage_from_body
 
 # Voyage caps batch size at 128 inputs per request.
 _BATCH_SIZE = 128
@@ -86,6 +86,9 @@ class VoyageEmbeddingProvider(EmbeddingProvider):
             batch_size=_BATCH_SIZE,
             make_body=lambda batch: self._make_body(batch, input_type),
             extract=lambda data: [item["embedding"] for item in data.get("data", [])],
+            system="voyage",
+            model=self._model,
+            usage=usage_from_body("usage", "total_tokens"),
         )
 
     async def close(self) -> None:

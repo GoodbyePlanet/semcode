@@ -17,6 +17,7 @@ from server.indexer.sources.factory import get_source
 from server.state import get_reindex_lock, get_service_registry
 from server.store.commit_store import CommitStore
 from server.store.service_registry import ServiceRegistry, load_effective_services
+from server.telemetry import PURPOSE_HISTORY, with_embedding_purpose
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ class GitHistoryPipeline:
         self._embedder: EmbeddingProvider = get_embedding_provider()
         self._registry = registry or get_service_registry()
 
+    @with_embedding_purpose(PURPOSE_HISTORY)
     async def index_service(
         self,
         service_name: str,

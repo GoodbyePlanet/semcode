@@ -25,6 +25,7 @@ from server.parser.registry import parse_file
 from server.state import get_reindex_lock, get_service_registry
 from server.store.qdrant import SYMBOL_TOKENS_FIELD, QdrantStore
 from server.store.service_registry import ServiceRegistry, load_effective_services
+from server.telemetry import PURPOSE_INDEX, with_embedding_purpose
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +385,7 @@ class IndexPipeline:
 
         return sum(await asyncio.gather(*[_write_one(e) for e in embedded_files]))
 
+    @with_embedding_purpose(PURPOSE_INDEX)
     async def index_service(
         self,
         service_name: str,

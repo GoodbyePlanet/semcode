@@ -225,6 +225,12 @@ class Settings(BaseSettings):
     code_context_cache_size: int = Field(default=128, alias="CODE_CONTEXT_CACHE_SIZE")
     code_context_cache_ttl: float = Field(default=900.0, alias="CODE_CONTEXT_CACHE_TTL")
 
+    # Records search query text (truncated) on OpenTelemetry retrieval spans. Off by
+    # default: traces may go to a hosted backend. Tool results are never recorded.
+    telemetry_capture_content: bool = Field(
+        default=False, alias="TELEMETRY_CAPTURE_CONTENT"
+    )
+
     config_path: str = Field(default="./config.yaml", alias="CONFIG_PATH")
     github_token: str = Field(default="", alias="GITHUB_TOKEN")
     # Optional for public GitLab projects; required for private ones.
