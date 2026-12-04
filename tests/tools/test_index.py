@@ -11,7 +11,7 @@ def _tool(name: str):
     return get_tool(register_index_tools, name)
 
 
-async def test_reindex_unknown_service_lists_known_services() -> None:
+async def test_reindex_unknown_service_lists_known_services(call_state: dict) -> None:
     reindex = _tool("reindex")
     pipeline = AsyncMock()
     pipeline.index_service.return_value = {"error": 1, "files": 0, "chunks": 0}
@@ -33,6 +33,7 @@ async def test_reindex_unknown_service_lists_known_services() -> None:
         result = await reindex(service="unknown")
 
     assert result == "Service `unknown` not found. Known services: `catalog`, `orders`."
+    assert call_state["outcome"] == "not_found"
 
 
 async def test_reindex_unknown_service_flags_empty_service_list() -> None:

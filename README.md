@@ -274,6 +274,7 @@ The [docs site](https://goodbyeplanet.github.io/semcode/) covers everything this
 - [Deployment](https://goodbyeplanet.github.io/semcode/deployment) — Docker services, embedding paths, `config.yaml`, transports
 - [Configuration](https://goodbyeplanet.github.io/semcode/configuration) — every environment variable and embedding provider setting
 - [HTTP API](https://goodbyeplanet.github.io/semcode/http-api) — `/reindex`, `/reindex-history`, NDJSON frame shapes
+- [Observability](https://goodbyeplanet.github.io/semcode/observability) — opt-in OpenTelemetry metrics and traces over OTLP
 - [Qdrant collections](https://goodbyeplanet.github.io/semcode/qdrant-collections) — vectors, HNSW settings, payload fields
 - [Ingestion](https://goodbyeplanet.github.io/semcode/ingestion) and [retrieval with RRF](https://goodbyeplanet.github.io/semcode/retrieval-rrf) — how it works inside
 - [Changelog](CHANGELOG.md) — release history, generated from commit messages

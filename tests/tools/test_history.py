@@ -11,7 +11,7 @@ def _tool(name: str):
     return get_tool(register_history_tools, name)
 
 
-async def test_search_commits_reports_no_results() -> None:
+async def test_search_commits_reports_no_results(call_state: dict) -> None:
     search_commits = _tool("search_commits")
     store = AsyncMock()
     store.search.return_value = []
@@ -24,6 +24,7 @@ async def test_search_commits_reports_no_results() -> None:
         result = await search_commits("fix the bug")
 
     assert result == "No commits found."
+    assert call_state == {"results": 0, "outcome": "empty"}
 
 
 async def test_search_commits_formats_hits() -> None:
@@ -52,7 +53,7 @@ async def test_search_commits_formats_hits() -> None:
     assert "Fix order total calculation" in result
 
 
-async def test_get_commit_not_found() -> None:
+async def test_get_commit_not_found(call_state: dict) -> None:
     get_commit = _tool("get_commit")
     store = AsyncMock()
     store.get_commit_by_sha.return_value = None
@@ -61,6 +62,7 @@ async def test_get_commit_not_found() -> None:
         result = await get_commit("deadbeef")
 
     assert "not found in index" in result
+    assert call_state["outcome"] == "not_found"
 
 
 async def test_get_commit_reports_no_diff_data() -> None:
@@ -112,7 +114,9 @@ async def test_get_commit_formats_changed_files_and_truncation() -> None:
     assert "Diff truncated" in result
 
 
-async def test_index_history_unknown_service_lists_known_services() -> None:
+async def test_index_history_unknown_service_lists_known_services(
+    call_state: dict,
+) -> None:
     index_history = _tool("index_history")
     pipeline = AsyncMock()
     pipeline.index_service.return_value = {"error": 1}
@@ -129,6 +133,7 @@ async def test_index_history_unknown_service_lists_known_services() -> None:
         result = await index_history(service="unknown")
 
     assert result == "Service `unknown` not found. Known services: `orders`."
+    assert call_state["outcome"] == "not_found"
 
 
 async def test_index_history_single_service_reports_diff_updates() -> None:

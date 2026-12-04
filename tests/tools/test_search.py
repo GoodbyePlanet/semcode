@@ -13,7 +13,7 @@ def _tool(name: str):
     return get_tool(register_search_tools, name)
 
 
-async def test_search_code_reports_no_results() -> None:
+async def test_search_code_reports_no_results(call_state: dict) -> None:
     search_code = _tool("search_code")
     store = AsyncMock()
     store.search.return_value = []
@@ -28,9 +28,10 @@ async def test_search_code_reports_no_results() -> None:
         result = await search_code("find the order service")
 
     assert result == "No results found."
+    assert call_state == {"results": 0, "outcome": "empty"}
 
 
-async def test_search_code_formats_hits() -> None:
+async def test_search_code_formats_hits(call_state: dict) -> None:
     search_code = _tool("search_code")
     hit = StubHit(
         payload={
@@ -65,6 +66,8 @@ async def test_search_code_formats_hits() -> None:
     assert "POST /orders" in result
     assert "Transactional" in result
     assert "0.870" in result
+    assert "outcome" not in call_state
+    assert call_state["results"] > 0
 
 
 async def test_search_code_passes_chunk_tier_to_store() -> None:
@@ -107,7 +110,7 @@ async def test_find_symbol_passes_chunk_tier_to_store() -> None:
     )
 
 
-async def test_find_symbol_reports_no_match() -> None:
+async def test_find_symbol_reports_no_match(call_state: dict) -> None:
     find_symbol = _tool("find_symbol")
     store = AsyncMock()
     store.find_by_name.return_value = []
@@ -116,6 +119,7 @@ async def test_find_symbol_reports_no_match() -> None:
         result = await find_symbol("Nope")
 
     assert result == "No symbol found matching `Nope`."
+    assert call_state == {"results": 0, "outcome": "empty"}
 
 
 async def test_find_symbol_formats_match_with_parent() -> None:
@@ -151,7 +155,9 @@ async def test_find_symbol_formats_match_with_parent() -> None:
     )
 
 
-async def test_find_usages_excludes_hits_matching_symbol_itself() -> None:
+async def test_find_usages_excludes_hits_matching_symbol_itself(
+    call_state: dict,
+) -> None:
     find_usages = _tool("find_usages")
     self_hit = StubHit(payload={"symbol_name": "OrderService", "source": ""})
     caller_hit = StubHit(
@@ -178,6 +184,8 @@ async def test_find_usages_excludes_hits_matching_symbol_itself() -> None:
 
     assert "Found 1 usage(s)" in result
     assert "Controller.java" in result
+    assert "outcome" not in call_state
+    assert call_state["results"] > 0
 
 
 async def test_find_usages_over_fetches_to_absorb_self_match_filtering() -> None:
@@ -269,7 +277,7 @@ async def test_find_usages_snippet_windows_around_match() -> None:
     assert expected_snippet in result
 
 
-async def test_get_code_context_file_not_in_index() -> None:
+async def test_get_code_context_file_not_in_index(call_state: dict) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = None
@@ -278,9 +286,10 @@ async def test_get_code_context_file_not_in_index() -> None:
         result = await get_code_context("orders/Order.java")
 
     assert result == "File not found in index: `orders/Order.java`"
+    assert call_state["outcome"] == "not_found"
 
 
-async def test_get_code_context_service_removed_from_config() -> None:
+async def test_get_code_context_service_removed_from_config(call_state: dict) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders"}
@@ -300,6 +309,7 @@ async def test_get_code_context_service_removed_from_config() -> None:
         result == "Service `orders` is no longer in config.yaml or the "
         "dynamic service registry."
     )
+    assert call_state["outcome"] == "not_found"
 
 
 async def test_get_code_context_reconstructs_path_with_root_prefix() -> None:
@@ -338,7 +348,9 @@ async def test_get_code_context_reconstructs_path_with_root_prefix() -> None:
     )
 
 
-async def test_get_code_context_returns_full_file_without_symbol_name() -> None:
+async def test_get_code_context_returns_full_file_without_symbol_name(
+    call_state: dict,
+) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders"}
@@ -364,9 +376,12 @@ async def test_get_code_context_returns_full_file_without_symbol_name() -> None:
         result = await get_code_context("orders/Order.java")
 
     assert result == "```\nclass Order {}\n```"
+    assert "outcome" not in call_state
 
 
-async def test_get_code_context_github_fetch_error_is_reported() -> None:
+async def test_get_code_context_github_fetch_error_is_reported(
+    call_state: dict,
+) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders"}
@@ -392,6 +407,7 @@ async def test_get_code_context_github_fetch_error_is_reported() -> None:
         result = await get_code_context("orders/Order.java")
 
     assert "Failed to fetch `orders/Order.java`" in result
+    assert call_state["outcome"] == "upstream_error"
 
 
 async def test_get_code_context_uses_qdrant_line_numbers_for_symbol() -> None:
@@ -467,7 +483,9 @@ async def test_get_code_context_falls_back_to_text_search_when_symbol_not_in_ind
     assert "Found `placeOrder` near line 2" in result
 
 
-async def test_get_code_context_serves_repeat_calls_from_cache() -> None:
+async def test_get_code_context_serves_repeat_calls_from_cache(
+    cache_lookups: list[str],
+) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders", "file_hash": "blob1"}
@@ -495,6 +513,7 @@ async def test_get_code_context_serves_repeat_calls_from_cache() -> None:
 
     assert first == second == "```\nclass Order {}\n```"
     mock_fetch.assert_awaited_once()
+    assert cache_lookups == ["miss", "hit"]
 
 
 async def test_get_code_context_refetches_when_blob_sha_changed() -> None:
@@ -530,7 +549,9 @@ async def test_get_code_context_refetches_when_blob_sha_changed() -> None:
     assert mock_fetch.await_count == 2
 
 
-async def test_get_code_context_skips_cache_when_file_hash_missing() -> None:
+async def test_get_code_context_skips_cache_when_file_hash_missing(
+    cache_lookups: list[str],
+) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders"}
@@ -557,6 +578,7 @@ async def test_get_code_context_skips_cache_when_file_hash_missing() -> None:
         await get_code_context("orders/Order.java")
 
     assert mock_fetch.await_count == 2
+    assert cache_lookups and set(cache_lookups) == {"bypass"}
 
 
 async def test_get_code_context_failed_fetch_is_not_cached() -> None:
@@ -589,7 +611,7 @@ async def test_get_code_context_failed_fetch_is_not_cached() -> None:
     assert recovered == "```\nclass Order {}\n```"
 
 
-async def test_get_code_context_symbol_not_found_anywhere() -> None:
+async def test_get_code_context_symbol_not_found_anywhere(call_state: dict) -> None:
     get_code_context = _tool("get_code_context")
     store = AsyncMock()
     store.get_file_info.return_value = {"service": "orders"}
@@ -616,3 +638,4 @@ async def test_get_code_context_symbol_not_found_anywhere() -> None:
         result = await get_code_context("orders/Order.java", symbol_name="placeOrder")
 
     assert result == "`placeOrder` not found in `orders/Order.java`."
+    assert call_state["outcome"] == "not_found"

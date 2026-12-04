@@ -6,6 +6,7 @@ from mcp.server.mcpserver import MCPServer
 
 from server.config import settings
 from server.state import get_service_registry, get_store
+from server.telemetry import OUTCOME_EMPTY, OUTCOME_UPSTREAM_ERROR, record_outcome
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ def register_stats_tools(mcp: MCPServer) -> None:
         services = await store.get_service_stats()
 
         if not services:
+            record_outcome(OUTCOME_EMPTY)
             return "No services indexed yet. Use `reindex` to index services."
 
         lines = [f"**{len(services)} service(s) indexed:**\n"]
@@ -41,6 +43,7 @@ def register_stats_tools(mcp: MCPServer) -> None:
             info = await store.collection_info()
         except Exception as exc:
             logger.exception("Failed to reach Qdrant")
+            record_outcome(OUTCOME_UPSTREAM_ERROR)
             return f"Could not reach Qdrant: {exc}"
 
         configured = settings.load_services()

@@ -4,6 +4,7 @@ from mcp.server.mcpserver import MCPServer
 
 from server.indexer.pipeline import IndexPipeline
 from server.state import get_store
+from server.telemetry import OUTCOME_NOT_FOUND, record_outcome
 from server.tools._services import unknown_service_message
 
 
@@ -26,6 +27,7 @@ def register_index_tools(mcp: MCPServer) -> None:
         if service:
             result = await pipeline.index_service(service, force=force)
             if "error" in result:
+                record_outcome(OUTCOME_NOT_FOUND)
                 return await unknown_service_message(service)
             return (
                 f"Reindex complete for `{service}`:\n"

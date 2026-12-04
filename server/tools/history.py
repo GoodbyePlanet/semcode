@@ -5,6 +5,12 @@ from mcp.server.mcpserver import MCPServer
 from server.embeddings import get_embedding_provider
 from server.indexer.git_history import GitHistoryPipeline
 from server.state import get_commit_store
+from server.telemetry import (
+    OUTCOME_EMPTY,
+    OUTCOME_NOT_FOUND,
+    record_outcome,
+    record_results,
+)
 from server.tools._services import unknown_service_message
 
 
@@ -31,7 +37,9 @@ def register_history_tools(mcp: MCPServer) -> None:
             query_vector=query_vector, service=service, limit=limit
         )
 
+        record_results(len(results))
         if not results:
+            record_outcome(OUTCOME_EMPTY)
             return "No commits found."
 
         lines = [f"Found {len(results)} commit(s) for: {query!r}\n"]
@@ -64,6 +72,7 @@ def register_history_tools(mcp: MCPServer) -> None:
         payload = await store.get_commit_by_sha(sha=sha, service=service)
 
         if not payload:
+            record_outcome(OUTCOME_NOT_FOUND)
             return f"Commit `{sha}` not found in index. Run `index_history` first."
 
         sha_full = payload.get("sha", sha)
@@ -127,6 +136,7 @@ def register_history_tools(mcp: MCPServer) -> None:
         if service:
             result = await pipeline.index_service(service, force=force)
             if "error" in result:
+                record_outcome(OUTCOME_NOT_FOUND)
                 return await unknown_service_message(service)
             lines = [
                 f"Git history indexed for `{service}`:",
