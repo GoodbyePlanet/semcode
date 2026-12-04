@@ -413,6 +413,12 @@ def setup_telemetry() -> bool:
     if not telemetry_configured():
         return False
 
+    # The httpx instrumentation defaults to the old HTTP semconv (http.client.duration
+    # in ms, no server.address), which can't tell the embedding API from GitHub or
+    # Qdrant. Opt in to the stable one unless the user chose otherwise. It is read
+    # once, when the instrumentation initializes, so this must come before it.
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
+
     from opentelemetry import trace
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 

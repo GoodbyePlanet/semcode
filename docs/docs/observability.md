@@ -54,7 +54,7 @@ that would write to stdout and corrupt the JSON-RPC stream.
 | `semcode.tool.result.size` (`{char}`) | histogram | `gen_ai.tool.name`, `semcode.tool.outcome` |
 | `semcode.search.results` (`{result}`) | histogram | `gen_ai.tool.name` (search tools only) |
 | `semcode.cache.requests` | counter | `semcode.cache.result` = `hit` \| `miss` \| `bypass` |
-| `http.client.*` | from the httpx instrumentation | standard HTTP attributes |
+| `http.client.request.duration` (s) | histogram, from the httpx instrumentation | `server.address`, `http.request.method`, `http.response.status_code`, `error.type` |
 
 - **`semcode.tool.result.size`** counts the characters of text a tool returned. Divide by about 4 for a rough
   token estimate. The buckets bracket Claude Code's limits: a warning at about 10k tokens (≈ 40k characters),
@@ -63,6 +63,9 @@ that would write to stdout and corrupt the JSON-RPC stream.
   lowest bucket gives the zero-result rate.
 - **`semcode.cache.requests`** covers the `get_code_context` file-content cache. `bypass` means the entry had no
   blob SHA to key the cache on.
+- **`http.client.request.duration`** uses the stable HTTP semantic conventions: semcode sets
+  `OTEL_SEMCONV_STABILITY_OPT_IN=http` unless you set it yourself. `server.address` tells the embedding API,
+  GitHub/GitLab and Qdrant apart.
 - **`semcode.client.name`** is the client's self-reported name mapped onto a short list (`claude-code`,
   `claude-ai`, `cursor`, `vscode`, `windsurf`, `cline`, `zed`, `codex`, `gemini-cli`, `mcp-inspector`), with
   `other` for anything else and `unknown` when the client sent none.
