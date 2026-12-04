@@ -25,7 +25,16 @@ from server.parser.registry import parse_file
 from server.state import get_reindex_lock, get_service_registry
 from server.store.qdrant import SYMBOL_TOKENS_FIELD, QdrantStore
 from server.store.service_registry import ServiceRegistry, load_effective_services
-from server.telemetry import PURPOSE_INDEX, with_embedding_purpose
+from server.telemetry import (
+    FILE_EMPTY,
+    FILE_FAILED,
+    FILE_INDEXED,
+    FILE_SKIPPED,
+    INDEX_KIND_CODE,
+    PURPOSE_INDEX,
+    index_run,
+    with_embedding_purpose,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -399,128 +408,159 @@ class IndexPipeline:
             return {"error": 1, "files": 0, "chunks": 0}
 
         async with get_reindex_lock(f"code:{svc.name}"):
-            async with httpx.AsyncClient() as http_client:
-                github_files = await get_source(svc).list_files(
-                    svc.ref,
-                    svc.exclude,
-                    svc.root,
-                    client=http_client,
-                )
+            with index_run(INDEX_KIND_CODE, svc.name) as run:
+                async with httpx.AsyncClient() as http_client:
+                    with run.phase("discovery"):
+                        github_files = await get_source(svc).list_files(
+                            svc.ref,
+                            svc.exclude,
+                            svc.root,
+                            client=http_client,
+                        )
 
-                if progress_callback:
+                    if progress_callback:
+                        await progress_callback(
+                            ProgressEvent(
+                                phase="discovery",
+                                current=len(github_files),
+                                total=len(github_files),
+                                percentage=100.0,
+                                service=service_name,
+                            )
+                        )
+
+                    with run.phase("discovery.index_state"):
+                        existing_hashes = await self._store.get_indexed_file_hashes(
+                            svc.name
+                        )
+
+                    total_files = len(github_files)
+                    # "{service_name}/{path_in_repo}" — consistent path format across all tools.
+                    # blob_sha IS the content fingerprint — no download needed to detect
+                    # unchanged files, so they never become fetch targets.
+                    targets = [
+                        (f, path)
+                        for f, path in (
+                            (f, f"{svc.name}/{f.rel_path}") for f in github_files
+                        )
+                        if force or existing_hashes.get(path) != f.blob_sha
+                    ]
+                    skipped = total_files - len(targets)
+
+                    indexed_files = 0
+                    empty_files = 0
+                    total_chunks = 0
+                    # Every file reaches a terminal state exactly once, so this only grows.
+                    processed = skipped
+
+                    def _mark_done() -> None:
+                        nonlocal processed
+                        processed += 1
+
+                    last_emitted = -1
+
+                    async def _emit_progress() -> None:
+                        nonlocal last_emitted
+                        if progress_callback and processed != last_emitted:
+                            last_emitted = processed
+                            await progress_callback(
+                                ProgressEvent(
+                                    phase="upserting",
+                                    current=processed,
+                                    total=total_files,
+                                    percentage=round(
+                                        processed / max(total_files, 1) * 100, 1
+                                    ),
+                                    service=service_name,
+                                )
+                            )
+
+                    batch_size = getattr(
+                        self._embedder, "batch_size", _FALLBACK_EMBED_BATCH_SIZE
+                    )
+                    queue: asyncio.Queue[_ParsedFile | None] = asyncio.Queue(
+                        maxsize=_PARSED_QUEUE_SIZE
+                    )
+
+                    async def _produce() -> None:
+                        # Overlaps the embed/upsert batches below: the trace shows
+                        # the pipelining as concurrent spans.
+                        with run.phase("fetch_parse"):
+                            await self._produce_parsed_files(
+                                svc, targets, http_client, queue, _mark_done
+                            )
+
+                    producer = asyncio.create_task(_produce())
+                    try:
+                        async for batch in _drain_batches(queue, batch_size):
+                            to_embed = []
+                            for parsed in batch:
+                                if parsed.symbols:
+                                    to_embed.append(parsed)
+                                else:
+                                    # No indexable symbols; clean up any stale entries.
+                                    await self._store.delete_by_file(
+                                        svc.name, parsed.stored_path
+                                    )
+                                    empty_files += 1
+                                    _mark_done()
+
+                            with run.phase("embed"):
+                                embedded_files = await self._embed_files(
+                                    to_embed, svc.name
+                                )
+                            with run.phase("upsert"):
+                                total_chunks += await self._write_batch(
+                                    svc.name, embedded_files
+                                )
+                            indexed_files += len(embedded_files)
+                            # Files dropped by an embedding failure are resolved too.
+                            processed += len(to_embed)
+
+                            await _emit_progress()
+
+                        await producer
+                    finally:
+                        # Without this an exception in the consumer orphans the producer
+                        # inside the http client's context manager.
+                        producer.cancel()
+                        await asyncio.gather(producer, return_exceptions=True)
+
+                    await _emit_progress()
+
+                all_stored_paths = {f"{svc.name}/{f.rel_path}" for f in github_files}
+                stale_paths = [p for p in existing_hashes if p not in all_stored_paths]
+                with run.phase("cleanup"):
+                    for stale_path in stale_paths:
+                        await self._store.delete_by_file(svc.name, stale_path)
+                        logger.info("Removed stale file from index: %s", stale_path)
+
+                if progress_callback and stale_paths:
                     await progress_callback(
                         ProgressEvent(
-                            phase="discovery",
-                            current=len(github_files),
-                            total=len(github_files),
+                            phase="cleanup",
+                            current=len(stale_paths),
+                            total=len(stale_paths),
                             percentage=100.0,
                             service=service_name,
                         )
                     )
 
-                existing_hashes = await self._store.get_indexed_file_hashes(svc.name)
+                # Every target ends indexed, empty (no symbols) or failed (fetch, parse
+                # or embedding error, logged above; its old index entries are kept).
+                failed = len(targets) - indexed_files - empty_files
+                run.record_files(FILE_INDEXED, indexed_files)
+                run.record_files(FILE_SKIPPED, skipped)
+                run.record_files(FILE_EMPTY, empty_files)
+                run.record_files(FILE_FAILED, failed)
+                run.record_chunks(total_chunks)
 
-                total_files = len(github_files)
-                # "{service_name}/{path_in_repo}" — consistent path format across all tools.
-                # blob_sha IS the content fingerprint — no download needed to detect
-                # unchanged files, so they never become fetch targets.
-                targets = [
-                    (f, path)
-                    for f, path in (
-                        (f, f"{svc.name}/{f.rel_path}") for f in github_files
-                    )
-                    if force or existing_hashes.get(path) != f.blob_sha
-                ]
-                skipped = total_files - len(targets)
-
-                indexed_files = 0
-                total_chunks = 0
-                # Every file reaches a terminal state exactly once, so this only grows.
-                processed = skipped
-
-                def _mark_done() -> None:
-                    nonlocal processed
-                    processed += 1
-
-                last_emitted = -1
-
-                async def _emit_progress() -> None:
-                    nonlocal last_emitted
-                    if progress_callback and processed != last_emitted:
-                        last_emitted = processed
-                        await progress_callback(
-                            ProgressEvent(
-                                phase="upserting",
-                                current=processed,
-                                total=total_files,
-                                percentage=round(
-                                    processed / max(total_files, 1) * 100, 1
-                                ),
-                                service=service_name,
-                            )
-                        )
-
-                batch_size = getattr(
-                    self._embedder, "batch_size", _FALLBACK_EMBED_BATCH_SIZE
-                )
-                queue: asyncio.Queue[_ParsedFile | None] = asyncio.Queue(
-                    maxsize=_PARSED_QUEUE_SIZE
-                )
-                producer = asyncio.create_task(
-                    self._produce_parsed_files(
-                        svc, targets, http_client, queue, _mark_done
-                    )
-                )
-                try:
-                    async for batch in _drain_batches(queue, batch_size):
-                        to_embed = []
-                        for parsed in batch:
-                            if parsed.symbols:
-                                to_embed.append(parsed)
-                            else:
-                                # No indexable symbols; clean up any stale entries.
-                                await self._store.delete_by_file(
-                                    svc.name, parsed.stored_path
-                                )
-                                _mark_done()
-
-                        embedded_files = await self._embed_files(to_embed, svc.name)
-                        total_chunks += await self._write_batch(
-                            svc.name, embedded_files
-                        )
-                        indexed_files += len(embedded_files)
-                        # Files dropped by an embedding failure are resolved too.
-                        processed += len(to_embed)
-
-                        await _emit_progress()
-
-                    await producer
-                finally:
-                    # Without this an exception in the consumer orphans the producer
-                    # inside the http client's context manager.
-                    producer.cancel()
-                    await asyncio.gather(producer, return_exceptions=True)
-
-                await _emit_progress()
-
-            all_stored_paths = {f"{svc.name}/{f.rel_path}" for f in github_files}
-            stale_paths = [p for p in existing_hashes if p not in all_stored_paths]
-            for stale_path in stale_paths:
-                await self._store.delete_by_file(svc.name, stale_path)
-                logger.info("Removed stale file from index: %s", stale_path)
-
-            if progress_callback and stale_paths:
-                await progress_callback(
-                    ProgressEvent(
-                        phase="cleanup",
-                        current=len(stale_paths),
-                        total=len(stale_paths),
-                        percentage=100.0,
-                        service=service_name,
-                    )
-                )
-
-            return {"files": indexed_files, "chunks": total_chunks, "skipped": skipped}
+                return {
+                    "files": indexed_files,
+                    "chunks": total_chunks,
+                    "skipped": skipped,
+                    "failed": failed,
+                }
 
     async def index_all(
         self,

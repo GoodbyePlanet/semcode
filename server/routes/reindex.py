@@ -29,7 +29,8 @@ def register_http_routes(mcp: MCPServer) -> None:
              "current": int, "total": int, "percentage": float, "service": str}
         `current` counts files resolved (indexed, skipped, or failed) and only ever
         increases; indexing is concurrent, so frames arrive per batch, not per file.
-            {"type": "done", "result": {"files": int, "chunks": int, "skipped": int}}
+            {"type": "done", "result": {"files": int, "chunks": int, "skipped": int,
+                                        "failed": int}}
 
         Body (optional JSON):
             service: str      — service name; omit to reindex all
