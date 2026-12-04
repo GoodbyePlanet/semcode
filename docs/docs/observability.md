@@ -37,6 +37,32 @@ These standard OpenTelemetry variables are read by the SDK:
 semcode exports over OTLP/HTTP (protobuf) only. It never uses a console exporter, because on the stdio transport
 that would write to stdout and corrupt the JSON-RPC stream.
 
+## Local Grafana stack
+
+`docker-compose.observability.yml` adds a `lgtm` service (`grafana/otel-lgtm`: an OpenTelemetry Collector,
+Prometheus, Tempo, Loki and Grafana in one container) and points semcode at it. No `.env` change is needed: the
+overlay sets `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` and a 10-second metric export interval on the
+`semcode` service, overriding the same variables in `.env`.
+
+```bash
+make docker-up-observability                          # rebuild semcode and start it with the stack
+make docker-build-restart-jina-with-config OBSERVABILITY=1   # or add OBSERVABILITY=1 to any docker-* target
+make grafana-dashboard                                # open http://localhost:3000 (admin / admin)
+make observability-down                               # stop the stack; its data volume is kept
+```
+
+All three ports are published on loopback only: Grafana on `3000`, and OTLP on `4317` (gRPC) and `4318` (HTTP)
+so other tools on the host, such as Claude Code, can export to the same collector.
+
+In Grafana, open **Explore**:
+
+- **Prometheus** for metrics, e.g.
+  `sum by (gen_ai_tool_name, semcode_tool_outcome) (mcp_server_operation_duration_seconds_count)`.
+- **Tempo** for traces: search for `service.name = semcode`.
+
+Grafana describes this image as development/demo grade. For a long-lived team setup, run the Collector, Prometheus
+(or Mimir), Tempo, Loki and Grafana separately, and point `OTEL_EXPORTER_OTLP_ENDPOINT` at your Collector.
+
 ## What is exported
 
 ### Traces
