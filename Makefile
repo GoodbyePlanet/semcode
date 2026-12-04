@@ -6,11 +6,18 @@ QDRANT_AUTH     := $(if $(strip $(QDRANT_API_KEY)),-H "api-key: $(strip $(QDRANT
 # Same lookup for semcode's own bearer token, sent by index-code / index-history.
 MCP_AUTH_TOKEN  ?= $(shell sed -n 's/^MCP_AUTH_TOKEN=//p' .env 2>/dev/null)
 SEMCODE_AUTH    := $(if $(strip $(MCP_AUTH_TOKEN)),-H "Authorization: Bearer $(strip $(MCP_AUTH_TOKEN))")
-COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml
+# OBSERVABILITY=1 on any docker-* target layers the local Grafana stack on top
+# (docker-compose.observability.yml), so no target needs an -observability twin.
+# Plain targets pick the overlay up through COMPOSE_FILE; the -with-config ones pass -f.
+OBSERVABILITY_OVERLAY := $(if $(filter 1 true yes,$(OBSERVABILITY)),docker-compose.observability.yml)
+export COMPOSE_FILE := docker-compose.yaml$(if $(OBSERVABILITY_OVERLAY),:$(OBSERVABILITY_OVERLAY))
+COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml $(if $(OBSERVABILITY_OVERLAY),-f $(OBSERVABILITY_OVERLAY))
+GRAFANA_URL     := http://localhost:3000
 
 .PHONY: qdrant-clean qdrant-dashboard index-code index-history docker-build \
         docker-build-restart docker-build-restart-jina docker-up docker-up-jina docker-logs docker-logs-semcode \
-        docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config
+        docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
+        docker-up-observability observability-down grafana-dashboard
 
 qdrant-clean:
 	curl -sf $(QDRANT_AUTH) -X DELETE $(QDRANT_URL)/collections/code_symbols && \
@@ -58,6 +65,19 @@ docker-up-with-config:
 
 docker-up-jina-with-config:
 	docker compose $(COMPOSE_WITH_CONFIG) --profile jina up -d
+
+# Rebuilds semcode and starts it with the local Grafana stack. Combine with other
+# targets instead, e.g. `make docker-build-restart-jina-with-config OBSERVABILITY=1`.
+docker-up-observability:
+	$(MAKE) docker-build-restart OBSERVABILITY=1
+
+# Stops and removes the Grafana stack, keeping its data volume. A plain `down`
+# without OBSERVABILITY=1 doesn't know the lgtm service, so it would leave it running.
+observability-down:
+	docker compose -f docker-compose.yaml -f docker-compose.observability.yml rm -sf lgtm
+
+grafana-dashboard:
+	open $(GRAFANA_URL)
 
 docker-logs:
 	docker compose logs -f
