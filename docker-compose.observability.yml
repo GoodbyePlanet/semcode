@@ -1,0 +1,37 @@
+# Optional overlay: a local Grafana stack that receives semcode's OpenTelemetry data.
+# grafana/otel-lgtm bundles an OTel Collector, Prometheus, Tempo, Loki and Grafana in
+# one container. Grafana describes it as development/demo grade: for a long-lived team
+# setup run those components separately (see docs/docs/observability.md).
+#
+# Use via `make docker-up-observability`, add OBSERVABILITY=1 to any docker-* target,
+# or run it directly:
+#   docker compose -f docker-compose.yaml -f docker-compose.observability.yml up -d
+# Grafana: http://localhost:3000 (admin / admin; local only). The semcode dashboard is
+# provisioned under Dashboards → semcode.
+services:
+  lgtm:
+    image: grafana/otel-lgtm:0.41.2
+    # Loopback only, like every port in this stack: Grafana's default login is
+    # admin/admin, and the OTLP ports accept data from anyone who can reach them.
+    ports:
+      - "127.0.0.1:3000:3000"   # Grafana
+      - "127.0.0.1:4317:4317"   # OTLP gRPC (e.g. Claude Code on the host)
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+    volumes:
+      - lgtm_data:/data
+      # The semcode dashboard: a provider file next to the image's own, and the JSON
+      # it loads (observability/grafana/dashboards/semcode.json; importable by hand too).
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/semcode.yaml:ro
+      - ./observability/grafana/dashboards:/otel-lgtm/semcode-dashboards:ro
+
+  semcode:
+    environment:
+      # These win over the same variables in .env (environment beats env_file).
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      lgtm:
+        condition: service_started
+
+volumes:
+  lgtm_data:
