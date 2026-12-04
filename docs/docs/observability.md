@@ -54,7 +54,22 @@ make observability-down                               # stop the stack; its data
 All three ports are published on loopback only: Grafana on `3000`, and OTLP on `4317` (gRPC) and `4318` (HTTP)
 so other tools on the host, such as Claude Code, can export to the same collector.
 
-In Grafana, open **Explore**:
+The **semcode** dashboard (Dashboards → semcode) is provisioned automatically. Its JSON lives in
+`observability/grafana/dashboards/semcode.json`; to use it with another Grafana, import that file
+(Dashboards → New → Import) and pick Prometheus and Tempo data sources with the uids `prometheus` and `tempo`, or
+edit the uids in the JSON. Its rows:
+
+| Row | Panels |
+|---|---|
+| Overview | Tool calls, error rate (`error` + `upstream_error`), p95 tool latency, clients, result characters, ≈ context tokens (characters ÷ 4) |
+| Tools | Calls and outcomes per minute, p95 latency and result characters by tool, a per-tool table with p50/p95, average result size and the share of results over 40k / 50k characters |
+| Search quality | Zero-result rate and average results per search, by tool |
+| Dependencies | Outbound requests, p95 latency and errors by host (embedding API, GitHub/GitLab, Qdrant), file-cache hit ratio |
+| Traces | Recent `tools/call` traces from Tempo |
+
+Embedding tokens and indexing runs aren't on it yet: they arrive with later telemetry releases.
+
+For ad-hoc queries, open **Explore**:
 
 - **Prometheus** for metrics, e.g.
   `sum by (gen_ai_tool_name, semcode_tool_outcome) (mcp_server_operation_duration_seconds_count)`.
