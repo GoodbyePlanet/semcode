@@ -73,6 +73,7 @@ edit the uids in the JSON. Its rows:
 | Search quality | Zero-result rate and average results per search, by tool |
 | Embeddings | Embedding tokens, estimated cost, requests and retries; tokens per minute by purpose and by model; embedding request p95 latency; retries by dependency and reason |
 | Indexing | Runs, failed runs, files indexed and failed, chunks written; average run duration by service; files and history commits by outcome; chunks by service |
+| Agent side (Claude Code) | Claude Code's cost, the cost and tokens of requests that used a semcode result, their share of total cost, ≈ semcode result tokens for comparison, sessions; tokens by type, cost by semcode tool, cost by model. Needs [Claude Code telemetry](#claude-code-telemetry). |
 | Dependencies | Outbound requests, p95 latency and errors by host (embedding API, GitHub/GitLab, Qdrant), file-cache hit ratio |
 | Traces | Recent `tools/call` traces and recent indexing runs from Tempo |
 
@@ -87,6 +88,64 @@ For ad-hoc queries, open **Explore**:
 
 Grafana describes this image as development/demo grade. For a long-lived team setup, run the Collector, Prometheus
 (or Mimir), Tempo, Loki and Grafana separately, and point `OTEL_EXPORTER_OTLP_ENDPOINT` at your Collector.
+
+## Claude Code telemetry
+
+semcode can't see the model's tokens: per the MCP semantic conventions, servers don't report them. Claude Code
+can export its own token and cost metrics to the same collector, and the dashboard's **Agent side** row puts them
+next to semcode's numbers. "Tokens" then means three different things:
+
+| | What it is | Measured by |
+|---|---|---|
+| Embedding tokens | Indexing, plus one embedding per search, on the embedding provider's bill | semcode (Embeddings row) |
+| Context tokens | The size of semcode's results in the agent's context: semcode's marginal cost | semcode, result characters ÷ 4 |
+| LLM tokens and cost | Whole API requests that consumed a semcode result, on the Anthropic bill | Claude Code (Agent side row) |
+
+The third row counts everything those requests carried: system prompt, history, cache reads. It measures what
+turns that used semcode cost, not semcode's share of it.
+
+### Setup
+
+Claude Code reads these from the shell environment or from the `env` block of `~/.claude/settings.json`. It
+ignores them in a repository's `.claude/settings.json`. With the local stack running:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+    "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "http://localhost:4318/v1/metrics",
+    "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://localhost:4318/v1/logs",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative",
+    "OTEL_METRIC_EXPORT_INTERVAL": "10000",
+    "OTEL_LOG_TOOL_DETAILS": "1"
+  }
+}
+```
+
+Then start a new Claude Code session. In Grafana's Explore, `claude_code_session_count_total` should appear after a
+few seconds.
+
+- **`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` is required with the local stack.** Claude Code
+  exports delta counters by default, and the Prometheus in `grafana/otel-lgtm` doesn't store delta metrics.
+- **`OTEL_LOG_TOOL_DETAILS=1` puts semcode's name on the cost and token metrics.** Without it Claude Code reports
+  every user-configured MCP server as `"custom"`. The cost and token counters honour it from Claude Code
+  v2.1.273; from v2.1.222 they attribute a request to a server only when it consumed that server's tool result.
+- **The dashboard's "semcode MCP name" variable** must match the name semcode is registered under in Claude Code
+  (`claude mcp add <name> ...`). It defaults to `semcode`.
+- **Traces (optional):** add `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp` and
+  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4318/v1/traces`. For now Claude Code's traces and
+  semcode's show up as separate traces.
+
+### Privacy
+
+`OTEL_LOG_TOOL_DETAILS=1` doesn't only name MCP servers. It also exports Bash commands, tool inputs (file paths,
+URLs, search patterns) and skill names, and Claude Code's metrics carry your account and session ids, plus your
+email when available. That is fine for the loopback-only local stack. Before pointing Claude Code at a shared or
+hosted backend, decide deliberately whether it may hold that content. Remove these settings when you stop the
+stack, or Claude Code keeps trying to export to it.
 
 ## What is exported
 

@@ -131,6 +131,17 @@
         }
       },
       {
+        "name": "mcp_server",
+        "label": "semcode MCP name",
+        "type": "textbox",
+        "query": "semcode",
+        "current": {
+          "text": "semcode",
+          "value": "semcode"
+        },
+        "description": "The name semcode is registered under in Claude Code (claude mcp add <name> ...)."
+      },
+      {
         "name": "embedding_price",
         "label": "Embedding price (USD / 1M tokens)",
         "type": "textbox",
@@ -2154,7 +2165,7 @@
     },
     {
       "type": "row",
-      "title": "Dependencies",
+      "title": "Agent side (Claude Code)",
       "id": 36,
       "collapsed": false,
       "panels": [],
@@ -2166,10 +2177,550 @@
       }
     },
     {
+      "type": "stat",
+      "title": "Claude Code cost",
+      "description": "All Claude Code API requests exported to this collector.",
+      "id": 37,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Cost of requests using semcode",
+      "description": "Whole-request figures: everything those API requests cost (system prompt, history, cache reads), not semcode's marginal share. Needs OTEL_LOG_TOOL_DETAILS=1 in Claude Code, otherwise semcode is reported as \"custom\".",
+      "id": 38,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\", mcp_server_name=\"$mcp_server\"}[$__range])) or vector(0)",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Share of cost using semcode",
+      "description": "Whole-request figures: everything those API requests cost (system prompt, history, cache reads), not semcode's marginal share. Needs OTEL_LOG_TOOL_DETAILS=1 in Claude Code, otherwise semcode is reported as \"custom\".",
+      "id": 39,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\", mcp_server_name=\"$mcp_server\"}[$__range])) or vector(0)) / sum(increase(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Tokens in requests using semcode",
+      "description": "Whole-request figures: everything those API requests cost (system prompt, history, cache reads), not semcode's marginal share. Needs OTEL_LOG_TOOL_DETAILS=1 in Claude Code, otherwise semcode is reported as \"custom\".",
+      "id": 40,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(claude_code_token_usage_tokens_total{service_name=~\"claude-code.*\", mcp_server_name=\"$mcp_server\"}[$__range])) or vector(0)",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "≈ semcode result tokens",
+      "description": "semcode's own measure: result characters ÷ 4. The marginal context semcode added, to compare with the whole-request tokens to the left.",
+      "id": 41,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(semcode_tool_result_size_sum{service_name=~\"$service\", gen_ai_tool_name=~\"$tool\"}[$__range])) / 4",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Claude Code sessions",
+      "description": "",
+      "id": 42,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 83
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(claude_code_session_count_total{service_name=~\"claude-code.*\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens / min in requests using semcode, by type",
+      "description": "Whole-request figures: everything those API requests cost (system prompt, history, cache reads), not semcode's marginal share. Needs OTEL_LOG_TOOL_DETAILS=1 in Claude Code, otherwise semcode is reported as \"custom\". Types: input (excluding cache), output, cacheRead, cacheCreation.",
+      "id": 43,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 87
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (type) (rate(claude_code_token_usage_tokens_total{service_name=~\"claude-code.*\", mcp_server_name=\"$mcp_server\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{type}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 30,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Cost by semcode tool",
+      "description": "Cost of the requests that consumed each semcode tool's result. Whole-request figures: everything those API requests cost (system prompt, history, cache reads), not semcode's marginal share. Needs OTEL_LOG_TOOL_DETAILS=1 in Claude Code, otherwise semcode is reported as \"custom\".",
+      "id": 44,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 87
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (mcp_tool_name) (increase(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\", mcp_server_name=\"$mcp_server\"}[$__range]))",
+          "legendFormat": "{{mcp_tool_name}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0,
+          "color": {
+            "mode": "continuous-GrYlRd"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Claude Code cost / hour by model",
+      "description": "",
+      "id": 45,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 95
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (model) (rate(claude_code_cost_usage_USD_total{service_name=~\"claude-code.*\"}[$__rate_interval])) * 3600",
+          "legendFormat": "{{model}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 30,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Dependencies",
+      "id": 46,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 103
+      }
+    },
+    {
       "type": "timeseries",
       "title": "Outbound requests / min",
       "description": "Embedding API, GitHub/GitLab and Qdrant (REST), from the httpx instrumentation.",
-      "id": 37,
+      "id": 47,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2178,7 +2729,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 83
+        "y": 104
       },
       "targets": [
         {
@@ -2223,7 +2774,7 @@
       "type": "timeseries",
       "title": "Outbound p95 latency",
       "description": "",
-      "id": 38,
+      "id": 48,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2232,7 +2783,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 83
+        "y": 104
       },
       "targets": [
         {
@@ -2277,7 +2828,7 @@
       "type": "timeseries",
       "title": "Outbound errors / min",
       "description": "4xx/5xx responses (including rate limits) and transport errors. Retried requests count once per attempt.",
-      "id": 39,
+      "id": 49,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2286,7 +2837,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 83
+        "y": 104
       },
       "targets": [
         {
@@ -2331,7 +2882,7 @@
       "type": "stat",
       "title": "File cache hit ratio",
       "description": "get_code_context file-content cache, excluding bypasses (entries without a blob SHA).",
-      "id": 40,
+      "id": 50,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2340,7 +2891,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 91
+        "y": 112
       },
       "targets": [
         {
@@ -2391,7 +2942,7 @@
       "type": "timeseries",
       "title": "File cache lookups / min",
       "description": "",
-      "id": 41,
+      "id": 51,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2400,7 +2951,7 @@
         "h": 4,
         "w": 18,
         "x": 6,
-        "y": 91
+        "y": 112
       },
       "targets": [
         {
@@ -2448,20 +2999,20 @@
     {
       "type": "row",
       "title": "Traces",
-      "id": 42,
+      "id": 52,
       "collapsed": false,
       "panels": [],
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 95
+        "y": 116
       }
     },
     {
       "type": "table",
       "title": "Recent tool calls (Tempo)",
-      "id": 43,
+      "id": 53,
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -2471,7 +3022,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 96
+        "y": 117
       },
       "targets": [
         {
@@ -2497,7 +3048,7 @@
     {
       "type": "table",
       "title": "Recent indexing runs (Tempo)",
-      "id": 44,
+      "id": 54,
       "datasource": {
         "type": "tempo",
         "uid": "tempo"
@@ -2507,7 +3058,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 106
+        "y": 127
       },
       "targets": [
         {
