@@ -17,7 +17,7 @@ GRAFANA_URL     := http://localhost:3000
 .PHONY: qdrant-clean qdrant-dashboard index-code index-history docker-build \
         docker-build-restart docker-build-restart-jina docker-up docker-up-jina docker-logs docker-logs-semcode \
         docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
-        docker-up-observability observability-down grafana-dashboard
+        docker-up-observability observability-down grafana-dashboard claude-otel
 
 qdrant-clean:
 	curl -sf $(QDRANT_AUTH) -X DELETE $(QDRANT_URL)/collections/code_symbols && \
@@ -78,6 +78,11 @@ observability-down:
 
 grafana-dashboard:
 	open $(GRAFANA_URL)
+
+# Starts Claude Code exporting its token and cost telemetry to the local stack, for
+# this session only. Pass claude arguments with ARGS, e.g. make claude-otel ARGS=--resume.
+claude-otel:
+	@./scripts/claude-otel.sh $(ARGS)
 
 docker-logs:
 	docker compose logs -f

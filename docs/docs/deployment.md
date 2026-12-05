@@ -140,6 +140,7 @@ make docker-up-observability                   # rebuild semcode and start it wi
 make docker-up-with-config OBSERVABILITY=1     # or with any other target (this one doesn't rebuild)
 make grafana-dashboard                         # open http://localhost:3000 (admin / admin)
 make observability-down                        # stop the stack, keep its data
+make claude-otel                               # start Claude Code exporting its token and cost data to it
 ```
 
 See [Observability](observability.md) for the dashboard, the exported metrics and spans, and how to send Claude

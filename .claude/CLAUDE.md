@@ -28,6 +28,7 @@ make docker-logs-semcode  # semcode container only
 make docker-up-observability   # + local Grafana stack (or OBSERVABILITY=1 on any docker-* target)
 make grafana-dashboard    # open Grafana (http://localhost:3000)
 make observability-down   # stop the Grafana stack
+make claude-otel          # start Claude Code exporting telemetry to the stack, this session only
 
 # Trigger indexing
 make index-code           # POST /reindex

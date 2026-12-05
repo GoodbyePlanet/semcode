@@ -56,6 +56,7 @@ make docker-up-observability                          # rebuild semcode and star
 make docker-build-restart-jina-with-config OBSERVABILITY=1   # or add OBSERVABILITY=1 to any docker-* target
 make grafana-dashboard                                # open http://localhost:3000 (admin / admin)
 make observability-down                               # stop the stack; its data volume is kept
+make claude-otel                                      # start Claude Code exporting to the stack (see below)
 ```
 
 All three ports are published on loopback only: Grafana on `3000`, and OTLP on `4317` (gRPC) and `4318` (HTTP)
@@ -109,8 +110,21 @@ turns that used semcode cost, not semcode's share of it.
 
 ### Setup
 
-Claude Code reads these from the shell environment or from the `env` block of `~/.claude/settings.json`. It
-ignores them in a repository's `.claude/settings.json`. With the local stack running:
+With the local stack running, start Claude Code through the launcher:
+
+```bash
+make claude-otel                    # or: scripts/claude-otel.sh
+make claude-otel ARGS=--resume      # claude arguments go in ARGS
+CLAUDE_OTEL_TRACES=1 make claude-otel   # also export Claude Code's beta traces
+```
+
+It checks that the collector answers on `localhost:4318` (override with `SEMCODE_OTLP_ENDPOINT`), then runs
+`claude` with the telemetry variables set for that process only. Other Claude Code sessions and projects are
+unaffected, and there's nothing to remove when you stop the stack.
+
+**To export from every session instead,** put the variables in your shell profile or in the `env` block of
+`~/.claude/settings.json`. Claude Code ignores them in a repository's `.claude/settings.json`. They then apply to
+every session in every project, so remove them when the stack is down:
 
 ```json
 {
@@ -128,7 +142,7 @@ ignores them in a repository's `.claude/settings.json`. With the local stack run
 }
 ```
 
-Then start a new Claude Code session. In Grafana's Explore, `claude_code_session_count_total` should appear after a
+Either way, settings are read at startup, so start a new session. In Grafana's Explore, `claude_code_session_count_total` should appear after a
 few seconds.
 
 - **`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` is required with the local stack.** Claude Code
@@ -138,7 +152,8 @@ few seconds.
   v2.1.273; from v2.1.222 they attribute a request to a server only when it consumed that server's tool result.
 - **The dashboard's "semcode MCP name" variable** must match the name semcode is registered under in Claude Code
   (`claude mcp add <name> ...`). It defaults to `semcode`.
-- **Traces (optional):** add `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp` and
+- **Traces (optional):** `CLAUDE_OTEL_TRACES=1` with the launcher, or add
+  `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`, `OTEL_TRACES_EXPORTER=otlp` and
   `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4318/v1/traces`. For now Claude Code's traces and
   semcode's show up as separate traces.
 
@@ -147,8 +162,8 @@ few seconds.
 `OTEL_LOG_TOOL_DETAILS=1` doesn't only name MCP servers. It also exports Bash commands, tool inputs (file paths,
 URLs, search patterns) and skill names, and Claude Code's metrics carry your account and session ids, plus your
 email when available. That is fine for the loopback-only local stack. Before pointing Claude Code at a shared or
-hosted backend, decide deliberately whether it may hold that content. Remove these settings when you stop the
-stack, or Claude Code keeps trying to export to it.
+hosted backend, decide deliberately whether it may hold that content. The launcher only enables it for the
+sessions you start with it.
 
 ## What is exported
 
