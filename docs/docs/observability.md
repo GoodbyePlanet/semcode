@@ -61,6 +61,9 @@ make observability-down                               # stop the stack; its data
 All three ports are published on loopback only: Grafana on `3000`, and OTLP on `4317` (gRPC) and `4318` (HTTP)
 so other tools on the host, such as Claude Code, can export to the same collector.
 
+To fill the dashboard, call a few tools from your MCP client, and run `make index-code` / `make index-history` for
+the Indexing and Embeddings rows.
+
 The **semcode** dashboard (Dashboards → semcode) is provisioned automatically. Its JSON lives in
 `observability/grafana/dashboards/semcode.json`; to use it with another Grafana, import that file
 (Dashboards → New → Import) and pick Prometheus and Tempo data sources with the uids `prometheus` and `tempo`, or

@@ -116,6 +116,9 @@ Ask your agent in plain English:
 - **Pluggable embeddings.** Jina (local TEI or hosted API), Voyage, OpenAI or Ollama.
 - **CI-friendly.** Streaming NDJSON [reindex endpoints](https://goodbyeplanet.github.io/semcode/http-api) for
   pipelines and schedulers.
+- **Observability (opt-in).** OpenTelemetry metrics and traces for tool calls, embedding tokens and indexing runs,
+  with a one-command local Grafana dashboard (`make docker-up-observability`) that can also show Claude Code's
+  token and cost data. See [Observability](https://goodbyeplanet.github.io/semcode/observability).
 - **GitHub Enterprise Server** support via `GITHUB_API_URL`.
 - **GitLab** (gitlab.com and self-managed) per service via `source: gitlab`, `GITLAB_TOKEN` and `GITLAB_API_URL`.
 

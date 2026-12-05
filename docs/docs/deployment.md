@@ -57,6 +57,7 @@ See [Configuration](configuration.md) for every provider variable, and
 | **Qdrant**                | always  | `6333` (HTTP), `6334` (gRPC) | `qdrant_data`                                       | Vector DB              |
 | **Jina Embeddings** (TEI) | `jina`  | `8087`                       | `embeddings_cache`                                  | Embedding model server |
 | **semcode MCP**           | always  | `8090`                       | mounts `./config.yaml` read-only with `-with-config` | MCP + HTTP server      |
+| **Grafana LGTM** (`lgtm`) | `OBSERVABILITY=1` overlay | `3000` (Grafana), `4317`/`4318` (OTLP) | `lgtm_data` | Optional local telemetry stack and dashboard |
 
 All services have health checks and persistent volumes. The server starts with empty collections — trigger an
 initial index with the `reindex` MCP tool or [`POST /reindex`](http-api.md).
@@ -126,6 +127,23 @@ make docker-up-jina-with-config   # local Jina
 Don't hand-edit the volume line in `docker-compose.yaml` itself — bind-mounting a `config.yaml` that doesn't exist
 on the host silently creates an empty directory there, which breaks the server (surfaced as a clear error:
 `CONFIG_PATH (...) is a directory, not a file`).
+
+---
+
+## Observability (optional)
+
+`docker-compose.observability.yml` adds a local Grafana stack (`grafana/otel-lgtm`) with a provisioned semcode
+dashboard, and points semcode's OpenTelemetry export at it. Add `OBSERVABILITY=1` to any `docker-*` target:
+
+```bash
+make docker-up-observability                   # rebuild semcode and start it with the stack
+make docker-up-with-config OBSERVABILITY=1     # or with any other target (this one doesn't rebuild)
+make grafana-dashboard                         # open http://localhost:3000 (admin / admin)
+make observability-down                        # stop the stack, keep its data
+```
+
+See [Observability](observability.md) for the dashboard, the exported metrics and spans, and how to send Claude
+Code's token and cost data to the same stack.
 
 ---
 

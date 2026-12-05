@@ -25,6 +25,7 @@ semcode is an MCP server that provides **hybrid semantic search over code** from
 | [retrieval-rrf.md](retrieval-rrf.md) | Hybrid search architecture, RRF fusion, name lookup, and the four MCP tool entry points |
 | [configuration.md](configuration.md) | All environment variables, `config.yaml` structure, dynamic service registration, and startup validation |
 | [deployment.md](deployment.md) | Docker Compose setup, embedding paths, curated `config.yaml` services, GitHub token at scale, and MCP transports |
+| [observability.md](observability.md) | Opt-in OpenTelemetry metrics and traces, the local Grafana stack and dashboard, and Claude Code token and cost telemetry |
 | [http-api.md](http-api.md) | `POST /reindex` and `POST /reindex-history`, inline repo registration, and NDJSON frame shapes |
 | [qdrant-collections.md](qdrant-collections.md) | The `code_symbols`, `git_commits` and `service_registry` collections: vectors, HNSW settings, and payload fields |
 
