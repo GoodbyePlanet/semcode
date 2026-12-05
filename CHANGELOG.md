@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.13.0](https://github.com/GoodbyePlanet/semcode/compare/v1.12.0...v1.13.0) (2026-12-05)
+
+
+### Features
+
+* make claude-otel launcher for per-session Claude Code telemetry ([#199](https://github.com/GoodbyePlanet/semcode/issues/199)) ([aa83879](https://github.com/GoodbyePlanet/semcode/commit/aa838795d181f81a3da9e6e498510696306cdd37))
+
 ## [1.12.0](https://github.com/GoodbyePlanet/semcode/compare/v1.11.0...v1.12.0) (2026-12-05)
 
 
