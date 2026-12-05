@@ -25,6 +25,9 @@ make docker-up            # hosted embeddings provider
 make docker-up-jina       # local Jina TEI embeddings
 make docker-logs          # all container logs
 make docker-logs-semcode  # semcode container only
+make docker-up-observability   # + local Grafana stack (or OBSERVABILITY=1 on any docker-* target)
+make grafana-dashboard    # open Grafana (http://localhost:3000)
+make observability-down   # stop the Grafana stack
 
 # Trigger indexing
 make index-code           # POST /reindex
@@ -63,6 +66,14 @@ All server code lives under `server/`. The system has two main phases: **ingesti
 
 `MCPServer` (`mcp` 2.x) serves tools and prompts over stdio, SSE, or HTTP. HTTP indexing endpoints (`POST /reindex`,
 `POST /reindex-history`) return streaming NDJSON for CI/CD consumption.
+
+### Telemetry (`server/telemetry.py`)
+
+Opt-in OpenTelemetry, off unless an `OTEL_EXPORTER_OTLP_*` endpoint is set. Instrument names are constants there;
+tools label outcomes with `record_outcome` / `record_results`, embeddings, retries, retrieval and indexing runs
+record through helpers in the same module. Metric attributes come from an allowlist: never put query text, paths,
+repo or symbol names on them. The Grafana dashboard is `observability/grafana/dashboards/semcode.json`; see
+`docs/docs/observability.md`.
 
 ### Configuration
 
