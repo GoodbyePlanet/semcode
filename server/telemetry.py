@@ -48,6 +48,10 @@ METRIC_CACHE_REQUESTS = "semcode.cache.requests"
 METRIC_EMBEDDINGS_DURATION = "gen_ai.client.embeddings.duration"
 METRIC_EMBEDDINGS_INPUT_TOKENS = "gen_ai.client.embeddings.operation.input_tokens"
 METRIC_RETRIES = "semcode.retries"
+METRIC_INDEX_DURATION = "semcode.index.duration"
+METRIC_INDEX_FILES = "semcode.index.files"
+METRIC_INDEX_CHUNKS = "semcode.index.chunks"
+METRIC_HISTORY_COMMITS = "semcode.history.commits"
 
 ATTR_METHOD = "mcp.method.name"
 ATTR_PROTOCOL_VERSION = "mcp.protocol.version"
@@ -66,6 +70,28 @@ ATTR_RETRIEVAL_TOP_K = "gen_ai.retrieval.top_k"
 ATTR_RETRIEVAL_QUERY_TEXT = "gen_ai.retrieval.query.text"
 ATTR_DEPENDENCY = "semcode.dependency"
 ATTR_RETRY_REASON = "semcode.retry.reason"
+ATTR_SERVICE = "semcode.service"
+ATTR_INDEX_KIND = "semcode.index.kind"
+ATTR_FILE_OUTCOME = "semcode.file.outcome"
+ATTR_COMMIT_OUTCOME = "semcode.commit.outcome"
+
+INDEX_KIND_CODE = "code"
+INDEX_KIND_HISTORY = "history"
+# Span names: "semcode.index {service}" / "semcode.history {service}", and
+# "<prefix>.<phase>" for the phases underneath.
+_INDEX_SPAN_PREFIX = {
+    INDEX_KIND_CODE: "semcode.index",
+    INDEX_KIND_HISTORY: "semcode.history",
+}
+
+FILE_INDEXED = "indexed"
+FILE_SKIPPED = "skipped"
+FILE_EMPTY = "empty"
+FILE_FAILED = "failed"
+
+COMMIT_NEW = "new"
+COMMIT_SKIPPED = "skipped"
+COMMIT_DIFF_UPDATED = "diff_updated"
 
 OPERATION_EMBEDDINGS = "embeddings"
 OPERATION_RETRIEVAL = "retrieval"
@@ -115,6 +141,8 @@ RESULT_SIZE_BUCKETS = (
 )
 # The lowest bucket (≤ 0) gives the zero-result rate.
 SEARCH_RESULT_BUCKETS = (0, 1, 2, 5, 10, 20, 50)
+# Indexing runs, in seconds: from an incremental no-op to a multi-hour first index.
+INDEX_DURATION_BUCKETS = (1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200)
 # Semconv buckets for the GenAI embeddings metrics.
 EMBEDDINGS_DURATION_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
 EMBEDDINGS_TOKEN_BUCKETS = (
@@ -216,6 +244,27 @@ class Telemetry:
             METRIC_RETRIES,
             unit="{retry}",
             description="Outbound requests retried after a rate limit, 5xx or transport error.",
+        )
+        self.index_duration = meter.create_histogram(
+            METRIC_INDEX_DURATION,
+            unit="s",
+            description="Duration of one service's code or history indexing run.",
+            explicit_bucket_boundaries_advisory=INDEX_DURATION_BUCKETS,
+        )
+        self.index_files = meter.create_counter(
+            METRIC_INDEX_FILES,
+            unit="{file}",
+            description="Files seen by code indexing, by outcome.",
+        )
+        self.index_chunks = meter.create_counter(
+            METRIC_INDEX_CHUNKS,
+            unit="{chunk}",
+            description="Symbols (chunks) written by code indexing.",
+        )
+        self.history_commits = meter.create_counter(
+            METRIC_HISTORY_COMMITS,
+            unit="{commit}",
+            description="Commits seen by history indexing, by outcome.",
         )
 
 
@@ -366,6 +415,75 @@ def retrieval_span(top_k: int, query: str, *, capture_content: bool) -> Iterator
 def record_retry(dependency: str, reason: str) -> None:
     """Count one retried outbound request (*reason*: rate_limit, 5xx or transport)."""
     _telemetry.retries.add(1, {ATTR_DEPENDENCY: dependency, ATTR_RETRY_REASON: reason})
+
+
+# --- Indexing runs ---------------------------------------------------------------------
+
+
+class IndexRun:
+    """One service's indexing run: phase spans, counts and the run's outcome."""
+
+    def __init__(self, kind: str, service: str, span: Span) -> None:
+        self.kind = kind
+        self.service = service
+        self.error_type: str | None = None
+        self._span = span
+        self._prefix = _INDEX_SPAN_PREFIX[kind]
+
+    @contextmanager
+    def phase(self, name: str) -> Iterator[None]:
+        """A child span for one phase (discovery, fetch_parse, embed, upsert, ...)."""
+        with _telemetry.tracer.start_as_current_span(f"{self._prefix}.{name}"):
+            yield
+
+    def fail(self, error_type: str) -> None:
+        """Mark the run failed when it ends without raising (e.g. an error result)."""
+        self.error_type = error_type
+
+    def record_files(self, outcome: str, count: int) -> None:
+        self._count(_telemetry.index_files, ATTR_FILE_OUTCOME, outcome, count, "files")
+
+    def record_chunks(self, count: int) -> None:
+        _telemetry.index_chunks.add(count, {ATTR_SERVICE: self.service})
+        self._span.set_attribute("semcode.index.chunks", count)
+
+    def record_commits(self, outcome: str, count: int) -> None:
+        self._count(
+            _telemetry.history_commits, ATTR_COMMIT_OUTCOME, outcome, count, "commits"
+        )
+
+    def _count(
+        self, counter: Any, attr: str, outcome: str, count: int, noun: str
+    ) -> None:
+        counter.add(count, {ATTR_SERVICE: self.service, attr: outcome})
+        self._span.set_attribute(f"{self._prefix}.{noun}.{outcome}", count)
+
+
+@contextmanager
+def index_run(kind: str, service: str) -> Iterator[IndexRun]:
+    """Wrap one service's indexing run in a root span and record its duration.
+
+    Never one span per file: phases get a span each (per batch at most), and
+    per-file outcomes are counters.
+    """
+    attrs = {ATTR_SERVICE: service, ATTR_INDEX_KIND: kind}
+    start = time.perf_counter()
+    with _telemetry.tracer.start_as_current_span(
+        f"{_INDEX_SPAN_PREFIX[kind]} {service}", attributes=attrs
+    ) as span:
+        run = IndexRun(kind, service, span)
+        try:
+            yield run
+        except BaseException as exc:
+            run.error_type = type(exc).__qualname__
+            raise
+        finally:
+            metric_attrs: dict[str, str] = dict(attrs)
+            if run.error_type is not None:
+                metric_attrs[ATTR_ERROR_TYPE] = run.error_type
+                span.set_attribute(ATTR_ERROR_TYPE, run.error_type)
+                span.set_status(trace.StatusCode.ERROR)
+            _telemetry.index_duration.record(time.perf_counter() - start, metric_attrs)
 
 
 # --- Middleware ------------------------------------------------------------------------

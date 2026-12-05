@@ -29,21 +29,28 @@ def register_index_tools(mcp: MCPServer) -> None:
             if "error" in result:
                 record_outcome(OUTCOME_NOT_FOUND)
                 return await unknown_service_message(service)
-            return (
+            summary = (
                 f"Reindex complete for `{service}`:\n"
                 f"- Files indexed: {result['files']}\n"
                 f"- Chunks created: {result['chunks']}\n"
                 f"- Files skipped (unchanged): {result.get('skipped', 0)}"
             )
+            if result.get("failed"):
+                summary += (
+                    f"\n- Files failed (fetch, parse or embedding error; "
+                    f"previous index entries kept): {result['failed']}"
+                )
+            return summary
         else:
             results = await pipeline.index_all(force=force)
             lines = ["Reindex complete for all services:\n"]
             total_files = total_chunks = 0
             for svc_name, r in results.items():
+                failed = f", {r['failed']} failed" if r.get("failed") else ""
                 lines.append(
                     f"- **{svc_name}**: {r.get('files', 0)} files, "
                     f"{r.get('chunks', 0)} chunks "
-                    f"({r.get('skipped', 0)} skipped)"
+                    f"({r.get('skipped', 0)} skipped{failed})"
                 )
                 total_files += r.get("files", 0)
                 total_chunks += r.get("chunks", 0)

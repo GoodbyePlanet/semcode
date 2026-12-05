@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from dataclasses import replace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import server.indexer.git_history as git_history_module
 from server.config import ServiceConfig
@@ -12,6 +13,7 @@ from server.indexer.git_history import (
 )
 from server.indexer.github_source import CommitFile, GitHubCommit
 from server.telemetry import current_embedding_purpose
+from tests.conftest import OtelRecorder
 
 
 def _commit(
@@ -211,3 +213,84 @@ async def test_index_service_embeds_with_history_purpose() -> None:
 
     assert seen == ["history"]
     assert current_embedding_purpose() == "query"
+
+
+# --- Indexing telemetry ----------------------------------------------------------------
+
+
+def _history_pipeline(store, embedder) -> GitHistoryPipeline:
+    pipeline = GitHistoryPipeline.__new__(GitHistoryPipeline)
+    pipeline._store = store
+    pipeline._registry = _empty_registry()
+    pipeline._embedder = embedder
+    return pipeline
+
+
+def _history_patches(commits):
+    svc = ServiceConfig(name="svc", github_repo="org/repo", exclude=[])
+    source = MagicMock()
+    source.list_commits = AsyncMock(return_value=commits)
+    source.fetch_commits_with_diffs = AsyncMock(side_effect=lambda cs: cs)
+    return (
+        patch.object(
+            type(git_history_module.settings), "load_services", return_value=[svc]
+        ),
+        patch.object(git_history_module, "get_source", return_value=source),
+    )
+
+
+async def test_history_run_records_commits_by_outcome(otel: OtelRecorder) -> None:
+    commits = [replace(_commit(), sha=sha) for sha in ("new1", "new2", "old")]
+    store = AsyncMock()
+    store.get_indexed_shas.return_value = {"old"}
+    store.get_commits_without_diffs.return_value = ["old"]
+    embedder = MagicMock()
+    embedder.embed_batch = AsyncMock(return_value=[[0.1], [0.2]])
+    p1, p2 = _history_patches(commits)
+
+    with p1, p2:
+        result = await _history_pipeline(store, embedder).index_service("svc")
+
+    assert result == {"new": 2, "skipped": 1, "diff_updated": 1}
+    by_outcome = {
+        p.attributes["semcode.commit.outcome"]: p.value
+        for p in otel.points("semcode.history.commits")
+    }
+    assert by_outcome == {"new": 2, "skipped": 1, "diff_updated": 1}
+    [duration] = otel.points("semcode.index.duration")
+    assert dict(duration.attributes) == {
+        "semcode.service": "svc",
+        "semcode.index.kind": "history",
+    }
+    [root] = otel.spans("semcode.history svc")
+    phases = {
+        s.name
+        for s in otel.spans()
+        if s.parent and s.parent.span_id == root.context.span_id
+    }
+    assert phases == {
+        "semcode.history.discovery",
+        "semcode.history.discovery.index_state",
+        "semcode.history.fetch_diffs",
+        "semcode.history.embed",
+        "semcode.history.upsert",
+    }
+
+
+async def test_history_embedding_failure_marks_the_run_failed(
+    otel: OtelRecorder,
+) -> None:
+    store = AsyncMock()
+    store.get_indexed_shas.return_value = set()
+    store.get_commits_without_diffs.return_value = []
+    embedder = MagicMock()
+    embedder.embed_batch = AsyncMock(side_effect=RuntimeError("503"))
+    p1, p2 = _history_patches([replace(_commit(), sha="new1")])
+
+    with p1, p2:
+        result = await _history_pipeline(store, embedder).index_service("svc")
+
+    assert result["error"] == 1
+    [duration] = otel.points("semcode.index.duration")
+    assert duration.attributes["error.type"] == "RuntimeError"
+    assert otel.points("semcode.history.commits") == []

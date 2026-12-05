@@ -7,8 +7,8 @@ sidebar_position: 7.5
 # Observability
 
 semcode can export OpenTelemetry metrics and traces over OTLP. This shows which tools are called, how long they
-take, how often they come back empty or fail, how much text they put into the agent's context, and how many
-embedding tokens indexing and search spend.
+take, how often they come back empty or fail, how much text they put into the agent's context, how many
+embedding tokens indexing and search spend, and how long each indexing run takes and what it did.
 
 Telemetry is **off by default**. With no `OTEL_*` variables set, semcode installs nothing and behaves exactly as
 before.
@@ -72,12 +72,12 @@ edit the uids in the JSON. Its rows:
 | Tools | Calls and outcomes per minute, p95 latency and result characters by tool, a per-tool table with p50/p95, average result size and the share of results over 40k / 50k characters |
 | Search quality | Zero-result rate and average results per search, by tool |
 | Embeddings | Embedding tokens, estimated cost, requests and retries; tokens per minute by purpose and by model; embedding request p95 latency; retries by dependency and reason |
+| Indexing | Runs, failed runs, files indexed and failed, chunks written; average run duration by service; files and history commits by outcome; chunks by service |
 | Dependencies | Outbound requests, p95 latency and errors by host (embedding API, GitHub/GitLab, Qdrant), file-cache hit ratio |
-| Traces | Recent `tools/call` traces from Tempo |
+| Traces | Recent `tools/call` traces and recent indexing runs from Tempo |
 
 The cost panel multiplies embedding tokens by the **Embedding price** variable at the top of the dashboard
-(USD per million input tokens). It is `0` until you enter your provider's price. Indexing runs (duration, files,
-chunks) aren't on the dashboard yet.
+(USD per million input tokens). It is `0` until you enter your provider's price.
 
 For ad-hoc queries, open **Explore**:
 
@@ -99,6 +99,14 @@ Grafana describes this image as development/demo grade. For a long-lived team se
 - **`embeddings {model}`** (CLIENT), one per embedding API request (one batch). It carries
   `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `semcode.embedding.purpose`, and
   sits around that request's HTTP span.
+- **One trace per indexing run:** `semcode.index {service}` for code and `semcode.history {service}` for commit
+  history, whether started by the `reindex` / `index_history` tools or the `/reindex` / `/reindex-history`
+  endpoints. Underneath are phase spans, never one per file:
+  - code: `discovery`, `discovery.index_state`, `fetch_parse` (the producer, which overlaps the next two),
+    `embed` and `upsert` per batch, and `cleanup`;
+  - history: `discovery`, `discovery.index_state`, `fetch_diffs`, `embed` and `upsert`.
+
+  The root span carries the run's counts, e.g. `semcode.index.files.failed`, and `error.type` if it failed.
 - **`retrieval`** (INTERNAL) in `search_code`, `find_usages` and `search_commits`, around the query embedding and
   the vector search, with `gen_ai.retrieval.top_k`. The query text is added only with
   `TELEMETRY_CAPTURE_CONTENT=true`.
@@ -114,6 +122,10 @@ Grafana describes this image as development/demo grade. For a long-lived team se
 | `gen_ai.client.embeddings.operation.input_tokens` (`{token}`) | histogram | `gen_ai.provider.name`, `gen_ai.request.model`, `semcode.embedding.purpose` |
 | `gen_ai.client.embeddings.duration` (s) | histogram | as above, plus `error.type` |
 | `semcode.retries` | counter | `semcode.dependency` (provider, `github`, `gitlab`), `semcode.retry.reason` = `rate_limit` \| `5xx` \| `transport` |
+| `semcode.index.duration` (s) | histogram | `semcode.service`, `semcode.index.kind` = `code` \| `history`, `error.type` |
+| `semcode.index.files` | counter | `semcode.service`, `semcode.file.outcome` = `indexed` \| `skipped` \| `empty` \| `failed` |
+| `semcode.index.chunks` | counter | `semcode.service` |
+| `semcode.history.commits` | counter | `semcode.service`, `semcode.commit.outcome` = `new` \| `skipped` \| `diff_updated` |
 | `http.client.request.duration` (s) | histogram, from the httpx instrumentation | `server.address`, `http.request.method`, `http.response.status_code`, `error.type` |
 
 - **`semcode.tool.result.size`** counts the characters of text a tool returned. Divide by about 4 for a rough
@@ -129,6 +141,10 @@ Grafana describes this image as development/demo grade. For a long-lived team se
   for local TEI, whose model is set in `docker-compose.yaml` rather than in semcode.
 - **`semcode.embedding.purpose`** is `index` (code indexing), `history` (commit indexing) or `query` (searches).
 - **`semcode.retries`** counts attempts that were retried, not the final failed attempt.
+- **Indexing file outcomes:** `skipped` means unchanged since the last run (same blob SHA); `empty` means the file
+  has no indexable symbols; `failed` means its fetch, parse or embedding failed, so its previous index entries were
+  kept. A run that raises records `error.type` on `semcode.index.duration` and no file counts. The duration starts
+  once the run holds its per-service lock, so it excludes waiting for a concurrent run.
 - **`http.client.request.duration`** uses the stable HTTP semantic conventions: semcode sets
   `OTEL_SEMCONV_STABILITY_OPT_IN=http` unless you set it yourself. `server.address` tells the embedding API,
   GitHub/GitLab and Qdrant apart.
@@ -155,7 +171,8 @@ panels. `semcode.tool.outcome` labels each tool call instead. What the model see
 ## Privacy
 
 - **Metric attributes come from an allowlist only:** tool, method, outcome, error type, normalized client name,
-  transport, embedding provider, model and purpose, and retry dependency and reason. Query text, file paths, symbol names, commit SHAs and repo names are never metric attributes.
+  transport, embedding provider, model and purpose, retry dependency and reason, indexed service name and
+  indexing outcomes. Query text, file paths, symbol names, commit SHAs and repo names are never metric attributes.
 - **Outbound URLs are trimmed:** HTTP client spans keep only the scheme and host (e.g. `https://api.github.com`),
   because full GitHub/GitLab URLs name repos and file paths.
 - **Tool names are bounded:** a name the server doesn't register is recorded as `unknown`.

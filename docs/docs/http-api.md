@@ -87,7 +87,7 @@ beyond your own machine.
 // in-flight progress
 {"type": "progress", "phase": "discovery|upserting|cleanup", "current": 12, "total": 200, "percentage": 6.0, "service": "my-service"}
 // final summary (one per request)
-{"type": "done", "result": {"files": 42, "chunks": 318, "skipped": 5}}
+{"type": "done", "result": {"files": 42, "chunks": 318, "skipped": 5, "failed": 1}}
 // emitted instead of "done" on failure
 {"type": "error", "message": "..."}
 ```
@@ -95,6 +95,10 @@ beyond your own machine.
 For `/reindex` the `upserting` frames carry `current` as a monotonically increasing count of files
 resolved — indexed, skipped as unchanged, or dropped by a fetch/parse failure — so it always ends at
 `total`. Files are indexed concurrently, so frames are emitted per batch rather than per file.
+
+In the `/reindex` `done` result, `failed` counts files whose fetch, parse or embedding failed. Their existing index
+entries are kept, and the reason is in the server log. Files with no indexable symbols count in neither `files`
+nor `failed`. With no `service`, `result` maps each service name to such an object.
 
 For `/reindex-history` the `phase` value is `discovery|embedding|upserting` and the `done` result is
 `{"new": int, "skipped": int, "diff_updated": int}`.

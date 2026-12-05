@@ -91,3 +91,25 @@ async def test_reindex_all_services_aggregates_totals() -> None:
     assert "**orders**: 2 files, 8 chunks (1 skipped)" in result
     assert "**catalog**: 3 files, 6 chunks (0 skipped)" in result
     assert "**Total**: 5 files, 14 chunks" in result
+
+
+async def test_reindex_single_service_reports_failed_files() -> None:
+    reindex = _tool("reindex")
+    pipeline = AsyncMock()
+    pipeline.index_service.return_value = {
+        "files": 3,
+        "chunks": 9,
+        "skipped": 1,
+        "failed": 2,
+    }
+
+    with (
+        patch("server.tools.index.get_store"),
+        patch("server.tools.index.IndexPipeline", return_value=pipeline),
+    ):
+        result = await reindex(service="orders")
+
+    assert (
+        "- Files failed (fetch, parse or embedding error; previous index entries kept): 2"
+        in result
+    )

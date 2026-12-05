@@ -4,6 +4,8 @@ import asyncio
 import logging
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 import server.indexer.pipeline as pipeline_module
 from server.config import ServiceConfig
 from server.indexer.github_source import GitHubFile
@@ -17,6 +19,7 @@ from server.indexer.sources.github import GitHubSource
 from server.parser.base import CodeSymbol, ParseError
 from server.store.qdrant import SYMBOL_TOKENS_FIELD
 from server.telemetry import current_embedding_purpose
+from tests.conftest import OtelRecorder
 
 _TRUNCATION_MARKER = "// ... (truncated)"
 
@@ -164,7 +167,7 @@ async def test_index_service_resolves_registry_only_service() -> None:
     ):
         result = await pipeline.index_service("adhoc")
 
-    assert result == {"files": 0, "chunks": 0, "skipped": 0}
+    assert result == {"files": 0, "chunks": 0, "skipped": 0, "failed": 0}
 
 
 def test_python_triple_double_quote_stripped() -> None:
@@ -347,7 +350,7 @@ async def test_unchanged_file_is_skipped_without_fetching_content() -> None:
 
     mock_fetch.assert_not_called()
     store.delete_by_file.assert_not_called()
-    assert result == {"files": 0, "chunks": 0, "skipped": 1}
+    assert result == {"files": 0, "chunks": 0, "skipped": 1, "failed": 0}
 
 
 async def test_force_reindexes_even_when_hash_unchanged() -> None:
@@ -386,7 +389,7 @@ async def test_force_reindexes_even_when_hash_unchanged() -> None:
 
     store.upsert_chunks.assert_called_once()
     store.delete_by_ids.assert_called_once_with(["old-id"])
-    assert result == {"files": 1, "chunks": 1, "skipped": 0}
+    assert result == {"files": 1, "chunks": 1, "skipped": 0, "failed": 0}
 
 
 async def test_stale_index_entries_removed_when_file_no_longer_in_repo() -> None:
@@ -651,7 +654,7 @@ async def test_symbols_from_multiple_files_share_one_embedding_call() -> None:
     # ...but still written one file at a time.
     assert store.upsert_chunks.call_count == 3
     assert all(len(call.args[0]) == 2 for call in store.upsert_chunks.call_args_list)
-    assert result == {"files": 3, "chunks": 6, "skipped": 0}
+    assert result == {"files": 3, "chunks": 6, "skipped": 0, "failed": 0}
 
 
 async def test_vectors_are_split_back_to_the_correct_file() -> None:
@@ -745,7 +748,7 @@ async def test_one_bad_file_does_not_drop_the_rest_of_the_batch() -> None:
         call.args[0][0]["file_path"] for call in store.upsert_chunks.call_args_list
     }
     assert written == {"svc/m0.py", "svc/m2.py"}
-    assert result == {"files": 2, "chunks": 2, "skipped": 0}
+    assert result == {"files": 2, "chunks": 2, "skipped": 0, "failed": 1}
     # The poisoned file keeps whatever was already indexed for it.
     store.delete_by_file.assert_not_called()
 
@@ -810,7 +813,7 @@ async def test_fetch_failure_for_one_file_does_not_block_others() -> None:
     with p1, p2, p3, p4:
         result = await pipeline.index_service("svc", force=True)
 
-    assert result == {"files": 1, "chunks": 1, "skipped": 0}
+    assert result == {"files": 1, "chunks": 1, "skipped": 0, "failed": 1}
     store.upsert_chunks.assert_called_once()
     assert store.upsert_chunks.call_args.args[0][0]["file_path"] == "svc/m1.py"
     # The unfetchable file keeps its existing entries.
@@ -841,7 +844,7 @@ async def test_empty_symbol_file_in_a_mixed_batch_still_deletes_stale() -> None:
 
     store.delete_by_file.assert_called_once_with("svc", "svc/empty.py")
     store.upsert_chunks.assert_called_once()
-    assert result == {"files": 1, "chunks": 1, "skipped": 0}
+    assert result == {"files": 1, "chunks": 1, "skipped": 0, "failed": 0}
 
 
 async def test_progress_current_is_monotonic_and_reaches_total() -> None:
@@ -892,7 +895,7 @@ async def test_progress_current_is_monotonic_and_reaches_total() -> None:
     assert all(c <= 8 for c in upserting)
     # Every file is accounted for: 4 indexed + 1 empty + 1 parse failure + 2 skipped.
     assert upserting[-1] == 8
-    assert result == {"files": 4, "chunks": 4, "skipped": 2}
+    assert result == {"files": 4, "chunks": 4, "skipped": 2, "failed": 1}
 
 
 async def test_dense_and_sparse_embeds_overlap() -> None:
@@ -963,7 +966,7 @@ async def test_writes_for_different_files_overlap() -> None:
         result = await pipeline.index_service("svc", force=True)
 
     assert 1 < max_active <= pipeline_module._WRITE_CONCURRENCY
-    assert result == {"files": 4, "chunks": 4, "skipped": 0}
+    assert result == {"files": 4, "chunks": 4, "skipped": 0, "failed": 0}
 
 
 async def test_concurrent_writes_keep_upsert_before_delete_per_file() -> None:
@@ -1016,3 +1019,102 @@ async def test_index_service_embeds_with_index_purpose() -> None:
 
     assert seen == ["index"]
     assert current_embedding_purpose() == "query"
+
+
+# --- Indexing telemetry ----------------------------------------------------------------
+
+
+async def test_index_run_records_files_by_outcome_chunks_and_phases(
+    otel: OtelRecorder,
+) -> None:
+    svc = ServiceConfig(name="svc", github_repo="org/repo", exclude=[])
+    files = [GitHubFile(rel_path=f"m{i}.py", blob_sha=f"sha{i}") for i in range(4)]
+    symbols_by_path = {
+        "svc/m0.py": _symbols_for("svc/m0.py", 2),  # indexed
+        "svc/m1.py": _symbols_for("svc/m1.py", 1),  # fetch fails
+        "svc/m2.py": [],  # no symbols
+        "svc/m3.py": _symbols_for("svc/m3.py", 1),  # unchanged, skipped
+    }
+
+    async def _fetch(blob_sha, client=None):
+        if blob_sha == "sha1":
+            raise RuntimeError("boom")
+        return b"source"
+
+    store = AsyncMock()
+    store.get_indexed_file_hashes.return_value = {
+        "svc/m3.py": "sha3",
+        "svc/gone.py": "old",
+    }
+    store.get_point_ids_by_file.return_value = set()
+    store.upsert_chunks.return_value = []
+    pipeline = _make_pipeline(store)
+
+    p1, p2, p3, p4 = _multi_file_patches(
+        svc, files, symbols_by_path, fetch=AsyncMock(side_effect=_fetch)
+    )
+    with p1, p2, p3, p4:
+        result = await pipeline.index_service("svc")
+
+    assert result == {"files": 1, "chunks": 2, "skipped": 1, "failed": 1}
+    files_by_outcome = {
+        p.attributes["semcode.file.outcome"]: p.value
+        for p in otel.points("semcode.index.files")
+    }
+    assert files_by_outcome == {"indexed": 1, "skipped": 1, "empty": 1, "failed": 1}
+    [chunks] = otel.points("semcode.index.chunks")
+    assert (chunks.value, chunks.attributes["semcode.service"]) == (2, "svc")
+    [duration] = otel.points("semcode.index.duration")
+    assert dict(duration.attributes) == {
+        "semcode.service": "svc",
+        "semcode.index.kind": "code",
+    }
+
+    [root] = otel.spans("semcode.index svc")
+    assert root.attributes["semcode.index.files.failed"] == 1
+    assert root.attributes["semcode.index.chunks"] == 2
+    phases = {
+        s.name
+        for s in otel.spans()
+        if s.parent and s.parent.span_id == root.context.span_id
+    }
+    assert phases == {
+        "semcode.index.discovery",
+        "semcode.index.discovery.index_state",
+        "semcode.index.fetch_parse",
+        "semcode.index.embed",
+        "semcode.index.upsert",
+        "semcode.index.cleanup",
+    }
+
+
+async def test_index_run_that_raises_records_error_type(otel: OtelRecorder) -> None:
+    svc = ServiceConfig(name="svc", github_repo="org/repo", exclude=[])
+    files = [GitHubFile(rel_path="m0.py", blob_sha="sha0")]
+    store = AsyncMock()
+    store.get_indexed_file_hashes.return_value = {}
+    store.get_point_ids_by_file.return_value = set()
+    store.upsert_chunks.side_effect = RuntimeError("qdrant down")
+    pipeline = _make_pipeline(store)
+
+    p1, p2, p3, p4 = _multi_file_patches(
+        svc, files, {"svc/m0.py": _symbols_for("svc/m0.py", 1)}
+    )
+    with p1, p2, p3, p4, pytest.raises(RuntimeError):
+        await pipeline.index_service("svc")
+
+    [duration] = otel.points("semcode.index.duration")
+    assert duration.attributes["error.type"] == "RuntimeError"
+    assert otel.points("semcode.index.files") == []
+    [root] = otel.spans("semcode.index svc")
+    assert root.status.status_code.name == "ERROR"
+
+
+async def test_unknown_service_records_no_index_run(otel: OtelRecorder) -> None:
+    store = AsyncMock()
+
+    with patch.object(type(pipeline_module.settings), "load_services", return_value=[]):
+        await _make_pipeline(store).index_service("missing")
+
+    assert otel.points("semcode.index.duration") == []
+    assert otel.spans() == []
