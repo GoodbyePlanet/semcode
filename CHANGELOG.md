@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.11.0](https://github.com/GoodbyePlanet/semcode/compare/v1.10.0...v1.11.0) (2026-12-05)
+
+
+### Features
+
+* indexing telemetry (run spans, file outcomes, history counts) ([#194](https://github.com/GoodbyePlanet/semcode/issues/194)) ([4df2e12](https://github.com/GoodbyePlanet/semcode/commit/4df2e12a4270b84035f9f1d9a6fb787041c91421))
+
 ## [1.10.0](https://github.com/GoodbyePlanet/semcode/compare/v1.9.0...v1.10.0) (2026-12-04)
 
 
