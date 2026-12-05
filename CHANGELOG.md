@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.12.0](https://github.com/GoodbyePlanet/semcode/compare/v1.11.0...v1.12.0) (2026-12-05)
+
+
+### Features
+
+* Claude Code telemetry setup and agent-side dashboard row ([#196](https://github.com/GoodbyePlanet/semcode/issues/196)) ([04f8d64](https://github.com/GoodbyePlanet/semcode/commit/04f8d64acaf0d296d397a88c4b26c517ea1b100e))
+
 ## [1.11.0](https://github.com/GoodbyePlanet/semcode/compare/v1.10.0...v1.11.0) (2026-12-05)
 
 
