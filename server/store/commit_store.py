@@ -18,7 +18,10 @@ from qdrant_client.models import (
 )
 
 from server.config import settings
-from server.store.client import make_qdrant_client
+from server.store.client import WRITE_CONCURRENCY, make_qdrant_client
+
+# Points per upsert request, so a large first-time index never sends one huge payload.
+_UPSERT_CHUNK_SIZE = 128
 
 
 def _commit_point_id(service: str, sha: str) -> str:
@@ -104,12 +107,33 @@ class CommitStore:
         payloads: list[dict[str, Any]],
         vectors: list[list[float]],
     ) -> None:
+        """Upserts commits in chunks, at most WRITE_CONCURRENCY requests in flight.
+
+        Concurrent chunks are safe: point ids derive from service and SHA, so no
+        two chunks touch the same point.
+        """
+        if len(payloads) != len(vectors):
+            raise ValueError(
+                f"Embedding count mismatch: {len(vectors)} vectors "
+                f"for {len(payloads)} commits"
+            )
         points = [
             PointStruct(id=_commit_point_id(service, p["sha"]), vector=v, payload=p)
-            for p, v in zip(payloads, vectors)
+            for p, v in zip(payloads, vectors, strict=True)
         ]
-        if points:
-            await self._client.upsert(collection_name=self._collection, points=points)
+        chunks = [
+            points[i : i + _UPSERT_CHUNK_SIZE]
+            for i in range(0, len(points), _UPSERT_CHUNK_SIZE)
+        ]
+        sem = asyncio.Semaphore(WRITE_CONCURRENCY)
+
+        async def _upsert_chunk(chunk: list[PointStruct]) -> None:
+            async with sem:
+                await self._client.upsert(
+                    collection_name=self._collection, points=chunk
+                )
+
+        await asyncio.gather(*(_upsert_chunk(c) for c in chunks))
 
     async def search(
         self,
@@ -213,17 +237,20 @@ class CommitStore:
         service: str,
         payloads: list[dict[str, Any]],
     ) -> None:
+        sem = asyncio.Semaphore(WRITE_CONCURRENCY)
+
         async def _update_one(p: dict[str, Any]) -> None:
             point_id = _commit_point_id(service, p["sha"])
-            await self._client.set_payload(
-                collection_name=self._collection,
-                payload={
-                    "files": p.get("files", []),
-                    "has_diff": p.get("has_diff", False),
-                    "diff_truncated": p.get("diff_truncated", False),
-                },
-                points=[point_id],
-            )
+            async with sem:
+                await self._client.set_payload(
+                    collection_name=self._collection,
+                    payload={
+                        "files": p.get("files", []),
+                        "has_diff": p.get("has_diff", False),
+                        "diff_truncated": p.get("diff_truncated", False),
+                    },
+                    points=[point_id],
+                )
 
         await asyncio.gather(*(_update_one(p) for p in payloads))
 

@@ -23,6 +23,7 @@ from server.indexer.sources.factory import get_source
 from server.parser.base import CodeSymbol, ParseError
 from server.parser.registry import parse_file
 from server.state import get_reindex_lock, get_service_registry
+from server.store.client import WRITE_CONCURRENCY
 from server.store.qdrant import SYMBOL_TOKENS_FIELD, QdrantStore
 from server.store.service_registry import ServiceRegistry, load_effective_services
 from server.telemetry import (
@@ -44,13 +45,13 @@ _FETCH_CONCURRENCY = 10
 # Parsed files waiting to be embedded. Bounds peak memory and applies
 # backpressure to the fetchers while a batch is embedding.
 _PARSED_QUEUE_SIZE = 20
-# Concurrent Qdrant write round-trips. Each file's own upsert-then-delete stays
-# ordered; only different files overlap, and their point ids never collide.
-_WRITE_CONCURRENCY = 4
+# Concurrent Qdrant write round-trips come from WRITE_CONCURRENCY. Each file's own
+# upsert-then-delete stays ordered; only different files overlap, and their point
+# ids never collide.
 # Used when the provider does not declare a batch_size (duck-typed test stubs).
 _FALLBACK_EMBED_BATCH_SIZE = 32
-# Secondary cut so a batch of unusually large symbols never becomes a giant request.
-_MAX_BATCH_CHARS = 400_000
+# Secondary cut so a batch of unusually large items never becomes a giant request.
+MAX_BATCH_CHARS = 400_000
 
 
 @dataclass(slots=True)
@@ -198,17 +199,30 @@ def _symbol_to_payload(
     }
 
 
-async def _drain_batches(
-    queue: asyncio.Queue[_ParsedFile | None], batch_size: int
-) -> AsyncIterator[list[_ParsedFile]]:
-    """Groups parsed files until their combined symbol count fills a provider batch.
+def embed_batch_size(embedder: object) -> int:
+    """The provider's declared batch size, or a fallback for stubs that lack one."""
+    size = getattr(embedder, "batch_size", None)
+    if isinstance(size, int) and size > 0:
+        return size
+    return _FALLBACK_EMBED_BATCH_SIZE
 
+
+async def drain_batches[T](
+    queue: asyncio.Queue[T | None],
+    batch_size: int,
+    *,
+    size: Callable[[T], int],
+    chars: Callable[[T], int],
+) -> AsyncIterator[list[T]]:
+    """Groups queued items until their combined *size* fills a provider batch.
+
+    A batch is also cut once its combined *chars* reach ``MAX_BATCH_CHARS``.
     Terminates on the ``None`` sentinel the producer always sends, flushing
-    whatever is still pending. A single file holding more symbols than
-    *batch_size* is emitted on its own; ``embed_in_batches`` re-splits it.
+    whatever is still pending. A single item larger than *batch_size* is
+    emitted on its own; ``embed_in_batches`` re-splits it.
     """
-    pending: list[_ParsedFile] = []
-    pending_symbols = 0
+    pending: list[T] = []
+    pending_size = 0
     pending_chars = 0
 
     while True:
@@ -216,16 +230,28 @@ async def _drain_batches(
         if item is None:
             break
         pending.append(item)
-        pending_symbols += len(item.symbols)
-        pending_chars += sum(len(s.source or "") for s in item.symbols)
-        if pending_symbols >= batch_size or pending_chars >= _MAX_BATCH_CHARS:
+        pending_size += size(item)
+        pending_chars += chars(item)
+        if pending_size >= batch_size or pending_chars >= MAX_BATCH_CHARS:
             yield pending
             pending = []
-            pending_symbols = 0
+            pending_size = 0
             pending_chars = 0
 
     if pending:
         yield pending
+
+
+def _drain_batches(
+    queue: asyncio.Queue[_ParsedFile | None], batch_size: int
+) -> AsyncIterator[list[_ParsedFile]]:
+    """Batches parsed files by symbol count and symbol source size."""
+    return drain_batches(
+        queue,
+        batch_size,
+        size=lambda f: len(f.symbols),
+        chars=lambda f: sum(len(s.source or "") for s in f.symbols),
+    )
 
 
 def _split_by_file(
@@ -386,7 +412,7 @@ class IndexPipeline:
         and `_symbol_point_id` includes the file path, so two files can never
         touch the same point.
         """
-        sem = asyncio.Semaphore(_WRITE_CONCURRENCY)
+        sem = asyncio.Semaphore(WRITE_CONCURRENCY)
 
         async def _write_one(embedded: _EmbeddedFile) -> int:
             async with sem:
@@ -475,9 +501,7 @@ class IndexPipeline:
                                 )
                             )
 
-                    batch_size = getattr(
-                        self._embedder, "batch_size", _FALLBACK_EMBED_BATCH_SIZE
-                    )
+                    batch_size = embed_batch_size(self._embedder)
                     queue: asyncio.Queue[_ParsedFile | None] = asyncio.Queue(
                         maxsize=_PARSED_QUEUE_SIZE
                     )

@@ -965,7 +965,7 @@ async def test_writes_for_different_files_overlap() -> None:
     with p1, p2, p3, p4:
         result = await pipeline.index_service("svc", force=True)
 
-    assert 1 < max_active <= pipeline_module._WRITE_CONCURRENCY
+    assert 1 < max_active <= pipeline_module.WRITE_CONCURRENCY
     assert result == {"files": 4, "chunks": 4, "skipped": 0, "failed": 0}
 
 

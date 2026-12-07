@@ -13,6 +13,10 @@ from server.config import Settings, settings
 # startup check in server.main logs a single, more specific one instead.
 _INSECURE_KEY_WARNING = "Api key is used with an insecure connection"
 
+# Concurrent write round-trips one indexing run may have in flight against Qdrant.
+# Shared by the code pipeline, the git history pipeline and CommitStore.
+WRITE_CONCURRENCY = 4
+
 
 def make_qdrant_client(cfg: Settings = settings) -> AsyncQdrantClient:
     """Build the Qdrant client every store uses, so URL and auth can't drift."""
