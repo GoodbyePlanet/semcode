@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from tree_sitter import Node
-from tree_sitter_language_pack import get_parser
+from tree_sitter import Node, Parser
+from tree_sitter_language_pack import get_language
 
 from server.parser.base import CodeSymbol, _node_text
 from server.parser.tree_sitter_compat import root_node_for_tree
@@ -252,7 +252,7 @@ _dart_parser = None
 def _get_dart_parser():
     global _dart_parser
     if _dart_parser is None:
-        _dart_parser = get_parser("dart")
+        _dart_parser = Parser(get_language("dart"))
     return _dart_parser
 
 
