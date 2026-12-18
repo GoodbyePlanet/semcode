@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.13.3](https://github.com/GoodbyePlanet/semcode/compare/v1.13.2...v1.13.3) (2026-12-18)
+
+
+### Dependencies
+
+* bump the dependencies group with 4 updates ([#206](https://github.com/GoodbyePlanet/semcode/issues/206)) ([2a1d91e](https://github.com/GoodbyePlanet/semcode/commit/2a1d91e7282120e1ff4a3ff10c7fcd69e22f72fd))
+
 ## [1.13.2](https://github.com/GoodbyePlanet/semcode/compare/v1.13.1...v1.13.2) (2026-12-16)
 
 
