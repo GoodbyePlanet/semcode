@@ -22,7 +22,7 @@ semcode uses **hybrid search** — combining dense semantic vectors and sparse B
 
 ## Hybrid Search Architecture
 
-The main search path is `QdrantStore.search()` (`server/store/qdrant.py`). A single Qdrant query with two prefetch branches replaces what would otherwise be two separate requests:
+The main search path is `QdrantStore.search()` (`server/store/qdrant/symbols.py`). A single Qdrant query with two prefetch branches replaces what would otherwise be two separate requests:
 
 ```python
 result = await self._client.query_points(
@@ -58,18 +58,18 @@ result = await self._client.query_points(
 Reciprocal Rank Fusion combines two ranked lists using the formula:
 
 ```
-score(d) = Σ  1 / (k + rank_i(d))
+score(d) = Σ  1 / (k + rank_i(d) - 1)
            i
 ```
 
 Where:
 - `d` is a document (indexed symbol)
 - `rank_i(d)` is the document's rank (1-based) in result list `i` (dense or sparse)
-- `k` is a smoothing constant (Qdrant's default: **60**)
+- `k` is a smoothing constant (Qdrant's default: **2**)
 
-A document that ranks 1st in both the dense and sparse results gets `1/(60+1) + 1/(60+1) ≈ 0.033`. A document that ranks 1st in only one list gets `1/(60+1) ≈ 0.016`. A document absent from one list still contributes via the other, but at a lower score.
+A document that ranks 1st in both the dense and sparse results gets `1/2 + 1/2 = 1.0`. A document that ranks 1st in only one list gets `1/2 = 0.5`. A document absent from one list still contributes via the other, but at a lower score.
 
-The smoothing constant `k=60` is Qdrant's internal default for `Fusion.RRF`. It is not exposed as a configurable parameter in semcode.
+The smoothing constant `k=2` is Qdrant's internal default for `Fusion.RRF`, recorded as `RRF_K` in `server/store/common.py`. Qdrant counts positions from 0, hence the `- 1` above; it is not the `k=60` used in the original RRF paper. It is not exposed as a configurable parameter in semcode.
 
 ---
 
@@ -200,7 +200,7 @@ public OrderResult processOrder(OrderRequest request) {
 
 ## Observations
 
-**RRF constant is not configurable** — Qdrant's `k=60` default is used. There is no way to adjust this via configuration. The choice of `k` affects how strongly RRF rewards documents appearing in both lists versus only one. A lower `k` amplifies the benefit of appearing in both; a higher `k` makes the fusion more uniform.
+**RRF constant is not configurable** — Qdrant's `k=2` default is used. There is no way to adjust this via configuration. The choice of `k` affects how strongly RRF rewards documents appearing in both lists versus only one. A low `k` like this one favours the very top of each list, so ranking 1st in one list (0.5) beats ranking 4th in both (0.4); a higher `k` flattens the differences between ranks, which favours documents that appear in both.
 
 **Mid-token queries are still O(N), on the client** — `find_by_name` with `exact=False` is served by the `symbol_name_tokens` full-text index, but only a query prefixing the identifier, one of its subwords, or one of its suffix joins is a real index hit (~2 ms, flat from 50k to 250k symbols). A mid-token fragment such as `rder` is not a prefix of any stored token, so Qdrant returns nothing and `_find_by_name_scanning()` pages the collection over the wire instead — 0.9 s at 50k symbols, 8.8 s at 250k. Qdrant offers no n-gram tokenizer, so there is no index that would make arbitrary-substring matching sublinear. Note that a query matching *no* symbol pays this same full scan.
 
