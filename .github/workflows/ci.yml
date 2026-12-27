@@ -30,3 +30,28 @@ jobs:
         run: uv sync --frozen --all-groups
       - name: Run tests
         run: uv run pytest --tb=short -q
+
+  store-contract:
+    name: Store contract (Qdrant)
+    runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.21.0
+        ports:
+          - 6333:6333
+        options: >-
+          --health-cmd "bash -c 'exec 3<>/dev/tcp/localhost/6333'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen --all-groups
+      - name: Run contract tests
+        run: uv run pytest tests/store_contract --tb=short -q
+        env:
+          TEST_QDRANT_URL: http://localhost:6333

@@ -55,6 +55,9 @@ packages = ["server"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+    "integration: needs a real vector database, see tests/store_contract/conftest.py",
+]
 
 [build-system]
 requires = ["hatchling"]
