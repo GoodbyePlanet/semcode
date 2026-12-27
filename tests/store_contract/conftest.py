@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
@@ -69,10 +70,52 @@ async def _pgvector(dsn: str, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
         await admin.close()
 
 
+# Creating a Milvus collection takes seconds, so its tests share a set per run and empty
+# it in between.
+_MILVUS_PREFIX = f"contract_{uuid.uuid4().hex}"
+
+
+@asynccontextmanager
+async def _milvus(uri: str, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Stores]:
+    names = [f"{_MILVUS_PREFIX}_{kind}" for kind in ("symbols", "commits", "registry")]
+    monkeypatch.setattr(settings, "vector_store", "milvus")
+    monkeypatch.setattr(settings, "milvus_uri", uri)
+    monkeypatch.setattr(settings, "milvus_token", None)
+    monkeypatch.setattr(settings, "symbols_collection", names[0])
+    monkeypatch.setattr(settings, "commits_collection", names[1])
+    monkeypatch.setattr("server.store.milvus.registry._COLLECTION", names[2])
+    # Flushes are rate limited, so closing would wait 10 seconds. test_milvus.py covers them.
+    monkeypatch.setattr("server.store.milvus.database.Database.flush", AsyncMock())
+
+    stores = build_stores(DIMENSIONS)
+    try:
+        yield stores
+    finally:
+        client = await stores.symbols._db.client()
+        for name in names:
+            if await client.has_collection(name):
+                await client.delete(name, filter='id != ""')
+        await stores.close()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _drop_milvus_collections() -> Iterator[None]:
+    yield
+    if uri := os.environ.get("TEST_MILVUS_URI"):
+        from pymilvus import MilvusClient
+
+        client = MilvusClient(uri=uri)
+        for name in client.list_collections():
+            if name.startswith(_MILVUS_PREFIX):
+                client.drop_collection(name)
+        client.close()
+
+
 _Backend = Callable[[str, pytest.MonkeyPatch], AbstractAsyncContextManager[Stores]]
 _BACKENDS: dict[str, tuple[str, _Backend]] = {
     "qdrant": ("TEST_QDRANT_URL", _qdrant),
     "pgvector": ("TEST_PGVECTOR_DSN", _pgvector),
+    "milvus": ("TEST_MILVUS_URI", _milvus),
 }
 
 

@@ -53,11 +53,12 @@ result = await self._client.query_points(
 
 ---
 
-:::note PostgreSQL
+:::note Other databases
 
 This page describes the Qdrant backend. With `VECTOR_STORE=pgvector`, the same two searches and the same RRF formula
 run in one SQL statement (`server/store/pgvector/symbols.py`), and mid-word name lookups use an index instead of a
-scan. See [Storage](storage.md#postgresql-tables).
+scan. With `VECTOR_STORE=milvus`, Milvus's own `hybrid_search` does the same (`server/store/milvus/symbols.py`). See
+[Storage](storage.md).
 
 :::
 

@@ -8,22 +8,23 @@ sidebar_position: 8
 
 semcode keeps its index in a vector database, chosen with `VECTOR_STORE`:
 
-| | Qdrant (default) | PostgreSQL + pgvector |
-|---|---|---|
-| Choose it when | You want the simplest setup | You already run PostgreSQL, or need the index in your existing backups and access rules |
-| Start with Docker | `make docker-up` | `make docker-up PGVECTOR=1` |
-| Needs | Any recent Qdrant | pgvector 0.8.0 or later, with `pg_trgm` |
-| Embedding size | No practical limit | Up to 4,000 dimensions |
-| Lookup of a fragment inside a word | Scans the whole collection | Uses an index, for fragments of 3 or more characters |
+| | Qdrant (default) | PostgreSQL + pgvector | Milvus |
+|---|---|---|---|
+| Choose it when | You want the simplest setup | You already run PostgreSQL, or need the index in your existing backups and access rules | You already run Milvus |
+| Start with Docker | `make docker-up` | `make docker-up PGVECTOR=1` | `make docker-up MILVUS=1` |
+| Needs | Any recent Qdrant | pgvector 0.8.0 or later, with `pg_trgm` | Milvus 2.6.2 or later (not Milvus Lite) |
+| Embedding size | No practical limit | Up to 4,000 dimensions | No practical limit |
+| Lookup of a fragment inside a word | Scans the whole collection | Uses an index, for fragments of 3 or more characters | Uses an index, for fragments of 2 or more characters |
 
-Both rank search results the same way, apart from ties and the approximation every vector index makes. Both use
+All of them rank search results the same way, apart from ties and the approximation every vector index makes. They use
 the same three collections, described below; in PostgreSQL each one is a table. The first two can be renamed with
 `SYMBOLS_COLLECTION` and `COMMITS_COLLECTION` (see [Configuration](configuration.md#vector-store)).
 
 **Switching backends** starts with an empty index, so run a full reindex afterwards. The old index is left as it
 was. Repos registered through `POST /reindex` are stored in the database too, and have to be registered again.
 
-The sections below use Qdrant's terms; [PostgreSQL tables](#postgresql-tables) lists what differs.
+The sections below use Qdrant's terms; [PostgreSQL tables](#postgresql-tables) and
+[Milvus collections](#milvus-collections) list what differs.
 
 ---
 
@@ -89,7 +90,23 @@ PostgreSQL's autovacuum cleans up, so keep it enabled.
 
 ---
 
+## Milvus collections
+
+- **`code_symbols`** has the vectors in `dense` and `sparse`, the fields used for filtering and statistics as text
+  fields, and the full payload as JSON text in `payload`, cut into pieces of 64 KB because that is the most one Milvus
+  value can hold.
+- **Right after indexing**, Milvus searches new data through a temporary, less accurate index. Searches limited to one
+  service are affected most. semcode asks Milvus to build the real index once writes have paused for 10 seconds, and
+  that takes some seconds more, so results can improve during the first half minute or so.
+- **Reads** use Milvus's `Strong` consistency, so they always include everything indexed before them.
+- **`service_registry`** has a two-dimensional placeholder vector, because Milvus requires one.
+
+---
+
 ## Resetting
+
+**Milvus:** `make milvus-clean` drops `code_symbols` and `git_commits` in the Docker setup. The next reindex
+recreates them; until then searches fail.
 
 **PostgreSQL:** `make pgvector-clean` drops `code_symbols` and `git_commits` in the Docker setup. The next
 reindex recreates them; until then searches fail.

@@ -10,14 +10,11 @@ from typing import Any
 from pgvector import SparseVector as PgSparseVector
 
 from server.store.base import SparseVector
+from server.store.common import name_tokens
 
 # sparsevec limits (SPARSEVEC_MAX_DIM and SPARSEVEC_MAX_NNZ in pgvector's source).
 SPARSE_DIMENSIONS = 1_000_000_000
 _SPARSE_MAX_ENTRIES = 16_000
-
-# Same as the PREFIX tokenizer settings of the Qdrant backend's text index.
-_MIN_TOKEN_LEN = 2
-_MAX_TOKEN_LEN = 30
 
 
 def to_sparsevec(vector: SparseVector) -> PgSparseVector:
@@ -53,14 +50,6 @@ def _clean(value: Any) -> Any:
 
 def to_json(payload: dict[str, Any]) -> str:
     return json.dumps(_clean(payload), ensure_ascii=False)
-
-
-def name_tokens(text: str) -> list[str]:
-    """Split text the way Qdrant's PREFIX tokenizer does."""
-    words = re.findall(r"[^\W_]+", clean_text(text).lower())
-    return list(
-        dict.fromkeys(w[:_MAX_TOKEN_LEN] for w in words if len(w) >= _MIN_TOKEN_LEN)
-    )
 
 
 def prefix_tsquery(text: str) -> str | None:

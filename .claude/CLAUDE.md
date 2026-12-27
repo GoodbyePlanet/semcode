@@ -32,6 +32,7 @@ make observability-down   # stop the Grafana stack
 make claude-otel          # start Claude Code exporting telemetry to the stack, this session only
 
 make docker-up PGVECTOR=1      # PostgreSQL + pgvector instead of Qdrant (works on any docker-* target)
+make docker-up MILVUS=1        # Milvus instead of Qdrant (likewise)
 
 # Trigger indexing
 make index-code           # POST /reindex
@@ -44,6 +45,9 @@ make qdrant-dashboard     # open Qdrant UI
 # PostgreSQL utilities (Docker setup)
 make pgvector-clean       # drop the index tables
 make pgvector-psql        # open a SQL prompt
+
+# Milvus utilities (Docker setup)
+make milvus-clean         # drop the collections
 ```
 
 ## Architecture
@@ -70,6 +74,8 @@ All server code lives under `server/`. The system has two main phases: **ingesti
   client. Ids, `RRF_K` and other shared helpers live in `store/common.py`
 - `store/pgvector/` is the PostgreSQL backend (optional extra `pgvector`); hybrid search is one SQL statement in
   `symbols.py`, and `convert.py` adapts values to PostgreSQL's limits
+- `store/milvus/` is the Milvus backend (optional extra `milvus`, server 2.6.2+). `database.py` flushes after writes
+  pause, because Milvus searches unflushed data through a much less accurate temporary index
 - `store/qdrant/symbols.py` runs hybrid search via Qdrant `FusionQuery(fusion=RRF)` — combines dense and BM25 sparse results
   using Reciprocal Rank Fusion
 - `store/qdrant/commits.py` handles commit search (dense-only)

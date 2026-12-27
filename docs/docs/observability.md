@@ -172,8 +172,7 @@ sessions you start with it.
 - **One span per MCP message**, from the MCP Python SDK, e.g. `tools/call search_code`. It carries
   `mcp.method.name`, `gen_ai.tool.name` and, on failure, `error.type`.
 - **HTTP client spans** for outbound calls made with httpx: the embedding API, GitHub/GitLab and Qdrant's REST API.
-  Calls to PostgreSQL (`VECTOR_STORE=pgvector`) are not traced yet.
-  They nest under the tool call that made them.
+  They nest under the tool call that made them. Calls to PostgreSQL and Milvus are not traced yet.
 - **`embeddings {model}`** (CLIENT), one per embedding API request (one batch). It carries
   `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `semcode.embedding.purpose`, and
   sits around that request's HTTP span.

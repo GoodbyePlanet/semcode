@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
-VectorStoreName = Literal["qdrant", "pgvector"]
+VectorStoreName = Literal["qdrant", "pgvector", "milvus"]
 SourceName = Literal["github", "gitlab"]
 _SOURCE_LABELS: dict[str, str] = {"github": "GitHub", "gitlab": "GitLab"}
 
@@ -166,6 +166,19 @@ class Settings(BaseSettings):
     @field_validator("pgvector_dsn", mode="before")
     @classmethod
     def _blank_pgvector_dsn_is_unset(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    # Used with VECTOR_STORE=milvus.
+    milvus_uri: str = Field(default="http://localhost:19530", alias="MILVUS_URI")
+    # "user:password", or an API key for Zilliz Cloud. Unset means no authentication.
+    milvus_token: SecretStr | None = Field(default=None, alias="MILVUS_TOKEN")
+    milvus_db_name: str = Field(default="", alias="MILVUS_DB_NAME")
+
+    @field_validator("milvus_token", mode="before")
+    @classmethod
+    def _blank_milvus_token_is_unset(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
             return None
         return value

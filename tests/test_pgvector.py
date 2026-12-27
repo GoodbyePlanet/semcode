@@ -10,12 +10,12 @@ from pydantic import SecretStr
 
 from server.config import Settings, settings
 from server.store.base import SparseVector
+from server.store.common import name_tokens
 from server.store.factory import build_stores
 from server.store.pgvector import database
 from server.store.pgvector.convert import (
     SPARSE_DIMENSIONS,
     like_literal,
-    name_tokens,
     prefix_tsquery,
     to_json,
     to_sparsevec,

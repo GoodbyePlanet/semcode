@@ -40,7 +40,7 @@ flowchart LR
     TS --> DE[Dense embeddings<br/>Jina · Voyage · OpenAI · Ollama]
     TS --> BM[BM25 sparse vectors<br/>code-aware tokenizer]
     GH -->|commits + diffs| CE[Commit embeddings]
-    DE --> Q[(Qdrant or<br/>PostgreSQL)]
+    DE --> Q[(Qdrant, PostgreSQL<br/>or Milvus)]
     BM --> Q
     CE --> Q
     Q -->|hybrid search · RRF| S[semcode<br/>MCP server]
@@ -49,7 +49,7 @@ flowchart LR
 ```
 
 semcode fetches files from GitHub, splits them into symbols (functions, classes, methods, components) with
-Tree-sitter, and stores two vectors per symbol in Qdrant or PostgreSQL: a dense semantic embedding and a BM25 vector over
+Tree-sitter, and stores two vectors per symbol in Qdrant, PostgreSQL or Milvus: a dense semantic embedding and a BM25 vector over
 code-identifier subwords (`getUserById` → `get`, `user`, `by`, `id`). Queries run both and fuse the rankings with
 Reciprocal Rank Fusion, so natural language *and* exact symbol names work. Indexing is incremental — unchanged
 files are skipped by Git blob SHA, and deleted files are cleaned up.
@@ -91,7 +91,7 @@ claude mcp add --transport http semcode http://localhost:8090/mcp
 
 That's it. Prefer a hosted embedding provider (Voyage, OpenAI, Jina API) or Ollama? Set `EMBEDDINGS_PROVIDER`
 in `.env` and run `make docker-up` instead. Already on PostgreSQL? Add `PGVECTOR=1` to keep the index in
-[pgvector instead of Qdrant](https://goodbyeplanet.github.io/semcode/storage). Want a curated list of repos in a `config.yaml`, or to run without
+[pgvector instead of Qdrant](https://goodbyeplanet.github.io/semcode/storage), or `MILVUS=1` for Milvus. Want a curated list of repos in a `config.yaml`, or to run without
 Docker? See [Deployment](https://goodbyeplanet.github.io/semcode/deployment).
 
 ## 💬 Using it
@@ -265,7 +265,7 @@ See [Network exposure](https://goodbyeplanet.github.io/semcode/deployment#networ
 | Search         | Hybrid (dense + BM25, RRF) | Hybrid (dense + BM25)                                          | Symbol-level, via language servers         | Exact text        |
 | Commit history | ✅ semantic search + diffs | —                                                              | —                                          | `git log`         |
 | Deployment     | Shared team service        | Per developer                                                  | Per developer                              | —                 |
-| Needs an index | Yes (Qdrant or PostgreSQL) | Yes (Milvus / Zilliz Cloud)                                    | No                                         | No                |
+| Needs an index | Yes (Qdrant, PostgreSQL or Milvus) | Yes (Milvus / Zilliz Cloud)                                    | No                                         | No                |
 
 **When semcode doesn't help:** a single small repo you already have open — your agent can read it directly, and
 editing-oriented tools like Serena are a better fit there. semcode pays off when the answer lives in code you
@@ -279,7 +279,7 @@ The [docs site](https://goodbyeplanet.github.io/semcode/) covers everything this
 - [Configuration](https://goodbyeplanet.github.io/semcode/configuration) — every environment variable and embedding provider setting
 - [HTTP API](https://goodbyeplanet.github.io/semcode/http-api) — `/reindex`, `/reindex-history`, NDJSON frame shapes
 - [Observability](https://goodbyeplanet.github.io/semcode/observability) — opt-in OpenTelemetry metrics and traces over OTLP
-- [Storage](https://goodbyeplanet.github.io/semcode/storage) — Qdrant or PostgreSQL, and what each collection holds
+- [Storage](https://goodbyeplanet.github.io/semcode/storage) — Qdrant, PostgreSQL or Milvus, and what each collection holds
 - [Ingestion](https://goodbyeplanet.github.io/semcode/ingestion) and [retrieval with RRF](https://goodbyeplanet.github.io/semcode/retrieval-rrf) — how it works inside
 - [Changelog](CHANGELOG.md) — release history, generated from commit messages
 

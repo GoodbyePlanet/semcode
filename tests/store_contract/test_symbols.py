@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 from server.store.base import Stores
@@ -181,6 +183,17 @@ async def test_delete_by_file_and_service_leave_the_rest(stores: Stores) -> None
 
     await store.delete_by_service("billing")
     assert await store.get_indexed_services() == ["shipping"]
+
+
+async def test_delete_with_an_empty_name_does_not_widen(stores: Stores) -> None:
+    await add(stores.symbols, symbol())
+
+    with contextlib.suppress(Exception):
+        await stores.symbols.delete_by_file("", "billing/orders.py")
+    with contextlib.suppress(Exception):
+        await stores.symbols.delete_by_service("")
+
+    assert await stores.symbols.get_indexed_services() == ["billing"]
 
 
 async def test_get_file_info(stores: Stores) -> None:

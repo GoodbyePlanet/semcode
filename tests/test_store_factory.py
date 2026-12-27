@@ -37,13 +37,18 @@ def test_unknown_backend_fails_validation() -> None:
         Settings(_env_file=None, VECTOR_STORE="nope")
 
 
-def test_missing_driver_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "vector_store", "pgvector")
-    for module in [m for m in sys.modules if m.startswith("server.store.pgvector")]:
+@pytest.mark.parametrize(
+    ("backend", "driver"), [("pgvector", "asyncpg"), ("milvus", "pymilvus")]
+)
+def test_missing_driver_names_the_extra(
+    monkeypatch: pytest.MonkeyPatch, backend: str, driver: str
+) -> None:
+    monkeypatch.setattr(settings, "vector_store", backend)
+    for module in [m for m in sys.modules if m.startswith(f"server.store.{backend}")]:
         monkeypatch.delitem(sys.modules, module)
-    monkeypatch.setitem(sys.modules, "asyncpg", None)
+    monkeypatch.setitem(sys.modules, driver, None)
 
-    with pytest.raises(RuntimeError, match="--extra pgvector"):
+    with pytest.raises(RuntimeError, match=f"--extra {backend}"):
         build_stores(dimensions=8)
 
 

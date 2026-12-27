@@ -94,7 +94,7 @@ Only terms with non-zero weight are stored — hence "sparse." A typical code sy
 
 ### Qdrant Collection Configuration
 
-With `VECTOR_STORE=pgvector` the vector goes into an unindexed `sparsevec` column instead, see [Storage](storage.md#postgresql-tables). In Qdrant it is stored under the `text-sparse` named vector with:
+With `VECTOR_STORE=pgvector` the vector goes into an unindexed `sparsevec` column instead, see [Storage](storage.md#postgresql-tables). With `VECTOR_STORE=milvus` it goes into the `sparse` field, which has a `SPARSE_INVERTED_INDEX`. In Qdrant it is stored under the `text-sparse` named vector with:
 
 ```python
 SparseVectorParams(index=SparseIndexParams(on_disk=False))

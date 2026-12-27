@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from server.embeddings.bm25 import get_sparse_embedding_provider
 from server.store.base import SparseVector, Stores
 from tests.store_contract.helpers import TOKEN, dense, names, sparse, symbol
 
@@ -92,6 +93,23 @@ async def test_query_without_keyword_matches_uses_dense_only(
 
     assert names(hits) == ["near", "far"]
     assert [h.score for h in hits] == pytest.approx([1 / 2, 1 / 3])
+
+
+async def test_real_bm25_vectors(stores: Stores) -> None:
+    bm25 = get_sparse_embedding_provider()
+    texts = ["def parse_headers(raw): ...", "class RetryPolicy: ..."]
+    await stores.symbols.upsert_chunks(
+        [symbol("parse_headers"), symbol("RetryPolicy")],
+        [dense(0), dense(1)],
+        await bm25.embed_batch(texts),
+    )
+
+    hits = await stores.symbols.search(dense(), await bm25.embed_query("retry policy"))
+    assert names(hits) == ["RetryPolicy", "parse_headers"]
+    assert [h.score for h in hits] == pytest.approx([1 / 3 + 1 / 2, 1 / 2])
+
+    hits = await stores.symbols.search(dense(), await bm25.embed_query("the"))
+    assert names(hits) == ["parse_headers", "RetryPolicy"]
 
 
 async def test_symbol_without_tokens_is_still_found(stores: Stores) -> None:
