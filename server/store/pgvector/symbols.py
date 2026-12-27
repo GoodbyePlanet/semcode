@@ -11,6 +11,7 @@ from server.store.common import (
     FUZZY_MATCH_LIMIT,
     RRF_K,
     SYMBOL_TOKENS_FIELD,
+    name_tokens,
     rank_by_name,
     symbol_point_id,
 )
@@ -18,7 +19,6 @@ from server.store.pgvector.convert import (
     SPARSE_DIMENSIONS,
     clean_text,
     like_literal,
-    name_tokens,
     prefix_tsquery,
     to_json,
     to_sparsevec,

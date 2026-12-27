@@ -1,0 +1,64 @@
+# Optional overlay: stores the index in Milvus instead of Qdrant.
+# Add MILVUS=1 to any docker-* Makefile target, or use it directly:
+#   docker compose -f docker-compose.yaml -f docker-compose.milvus.yml up -d
+# To use a Milvus you already run, or Zilliz Cloud, skip this file: set VECTOR_STORE and
+# MILVUS_URI in .env instead (see docs/docs/deployment.md).
+services:
+  # Not needed here. A profile nobody activates keeps it from starting.
+  qdrant:
+    profiles: [qdrant]
+
+  # Standalone mode with embedded etcd and local storage, so it needs no other containers.
+  milvus:
+    image: milvusdb/milvus:v3.0.8
+    command: ["milvus", "run", "standalone"]
+    # From Milvus's own setup script, which it needs to use asynchronous disk I/O.
+    security_opt:
+      - seccomp:unconfined
+    # Loopback only, like every port in this stack: Milvus runs without authentication.
+    ports:
+      - "127.0.0.1:19530:19530"
+    environment:
+      DEPLOY_MODE: STANDALONE
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+    configs:
+      - source: milvus_etcd
+        target: /milvus/configs/embedEtcd.yaml
+    volumes:
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  semcode:
+    environment:
+      # These win over the same variables in .env (environment beats env_file).
+      VECTOR_STORE: milvus
+      MILVUS_URI: http://milvus:19530
+      MILVUS_TOKEN: ""
+      MILVUS_DB_NAME: ""
+    # !override drops the base file's dependency on qdrant.
+    depends_on: !override
+      milvus:
+        condition: service_healthy
+      jina-embeddings:
+        condition: service_healthy
+        required: false
+
+configs:
+  milvus_etcd:
+    content: |
+      listen-client-urls: http://0.0.0.0:2379
+      advertise-client-urls: http://0.0.0.0:2379
+      quota-backend-bytes: 4294967296
+      auto-compaction-mode: revision
+      auto-compaction-retention: '1000'
+
+volumes:
+  milvus_data:

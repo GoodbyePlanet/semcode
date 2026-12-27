@@ -1,4 +1,5 @@
 QDRANT_URL      := http://localhost:6333
+MILVUS_URL      := http://localhost:19530
 SEMCODE_URL     := http://localhost:8090
 # An exported QDRANT_API_KEY wins; otherwise it is read from .env, like docker compose does.
 QDRANT_API_KEY  ?= $(shell sed -n 's/^QDRANT_API_KEY=//p' .env 2>/dev/null)
@@ -12,12 +13,15 @@ SEMCODE_AUTH    := $(if $(strip $(MCP_AUTH_TOKEN)),-H "Authorization: Bearer $(s
 OBSERVABILITY_OVERLAY := $(if $(filter 1 true yes,$(OBSERVABILITY)),docker-compose.observability.yml)
 # PGVECTOR=1 does the same for PostgreSQL instead of Qdrant (docker-compose.pgvector.yml).
 PGVECTOR_OVERLAY := $(if $(filter 1 true yes,$(PGVECTOR)),docker-compose.pgvector.yml)
-OVERLAYS := $(PGVECTOR_OVERLAY) $(OBSERVABILITY_OVERLAY)
+# MILVUS=1 does the same for Milvus (docker-compose.milvus.yml).
+MILVUS_OVERLAY := $(if $(filter 1 true yes,$(MILVUS)),docker-compose.milvus.yml)
+$(if $(and $(PGVECTOR_OVERLAY),$(MILVUS_OVERLAY)),$(error Use either PGVECTOR=1 or MILVUS=1, not both))
+OVERLAYS := $(PGVECTOR_OVERLAY) $(MILVUS_OVERLAY) $(OBSERVABILITY_OVERLAY)
 export COMPOSE_FILE := docker-compose.yaml$(subst $() ,,$(addprefix :,$(OVERLAYS)))
 COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml $(addprefix -f ,$(OVERLAYS))
 GRAFANA_URL     := http://localhost:3000
 
-.PHONY: test-contract qdrant-clean qdrant-dashboard pgvector-clean pgvector-psql index-code index-history docker-build \
+.PHONY: test-contract qdrant-clean qdrant-dashboard pgvector-clean pgvector-psql milvus-clean index-code index-history docker-build \
         docker-build-restart docker-build-restart-jina docker-up docker-up-jina docker-logs docker-logs-semcode \
         docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
         docker-up-observability observability-down grafana-dashboard claude-otel
@@ -25,16 +29,22 @@ GRAFANA_URL     := http://localhost:3000
 # Runs the vector store contract tests against throwaway databases on their own ports, so
 # an index on the default ports is never involved.
 test-contract:
-	@trap 'docker stop semcode-test-qdrant semcode-test-pgvector >/dev/null' EXIT; \
+	@trap 'docker stop semcode-test-qdrant semcode-test-pgvector semcode-test-milvus >/dev/null' EXIT; \
 	docker run -d --rm --name semcode-test-qdrant -p 127.0.0.1:16334:6333 qdrant/qdrant:v1.21.0 >/dev/null && \
 	docker run -d --rm --name semcode-test-pgvector -e POSTGRES_PASSWORD=test \
 		-p 127.0.0.1:15434:5432 pgvector/pgvector:1.0.0-pg17 >/dev/null && \
+	docker run -d --rm --name semcode-test-milvus --security-opt seccomp:unconfined \
+		-e DEPLOY_MODE=STANDALONE -e ETCD_USE_EMBED=true -e ETCD_DATA_DIR=/var/lib/milvus/etcd \
+		-e COMMON_STORAGETYPE=local -p 127.0.0.1:19533:19530 -p 127.0.0.1:19093:9091 \
+		milvusdb/milvus:v3.0.8 milvus run standalone >/dev/null && \
+	curl -sf --retry 90 --retry-delay 1 --retry-all-errors http://localhost:19093/healthz >/dev/null && \
 	curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:16334/readyz >/dev/null && \
 	for i in $$(seq 30); do \
 		docker exec semcode-test-pgvector pg_isready -q -h 127.0.0.1 && break; sleep 1; \
 	done && \
 	TEST_QDRANT_URL=http://localhost:16334 \
 	TEST_PGVECTOR_DSN=postgresql://postgres:test@localhost:15434/postgres \
+	TEST_MILVUS_URI=http://localhost:19533 \
 	uv run --frozen --all-extras pytest tests/store_contract -q
 
 qdrant-clean:
@@ -53,6 +63,14 @@ pgvector-clean:
 
 pgvector-psql:
 	$(PGVECTOR_PSQL)
+
+milvus-clean:
+	@for name in code_symbols git_commits; do \
+		curl -sf -X POST $(MILVUS_URL)/v2/vectordb/collections/drop \
+			-H "Content-Type: application/json" -d "{\"collectionName\": \"$$name\"}" || exit 1; \
+		echo; \
+	done
+	@echo "Milvus collections removed. The next reindex recreates them; until then searches fail."
 
 index-code:
 	curl -sf $(SEMCODE_AUTH) -X POST $(SEMCODE_URL)/reindex \

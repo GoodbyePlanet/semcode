@@ -29,6 +29,8 @@ from server.config import settings
 from server.store.base import SearchHit, SparseVector
 from server.store.common import (
     FUZZY_MATCH_LIMIT,
+    MAX_TOKEN_LEN,
+    MIN_TOKEN_LEN,
     SYMBOL_TOKENS_FIELD,
     rank_by_name,
     symbol_point_id,
@@ -110,8 +112,8 @@ class QdrantStore:
             field_schema=TextIndexParams(
                 type=TextIndexType.TEXT,
                 tokenizer=TokenizerType.PREFIX,
-                min_token_len=2,
-                max_token_len=30,
+                min_token_len=MIN_TOKEN_LEN,
+                max_token_len=MAX_TOKEN_LEN,
                 lowercase=True,
             ),
         )

@@ -90,7 +90,7 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` or `pgvector` (PostgreSQL). Switching needs a full reindex, see [Storage](storage.md). |
+| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant`, `pgvector` (PostgreSQL) or `milvus`. Switching needs a full reindex, see [Storage](storage.md). |
 | `SYMBOLS_COLLECTION` | `code_symbols` | Collection name for code symbol vectors. The older `QDRANT_COLLECTION` is still accepted. |
 | `COMMITS_COLLECTION` | `git_commits` | Collection name for git commit history vectors. The older `QDRANT_COMMITS_COLLECTION` is still accepted. |
 
@@ -116,6 +116,20 @@ includes the driver; when running from source, install it with `uv sync --extra 
 - **Extensions:** semcode creates `vector` and `pg_trgm` if they are missing. If its database role may not do that, have an administrator run `CREATE EXTENSION` for both first.
 - **Embedding size:** up to 4,000 dimensions. Above 2,000, vectors are stored as half-precision `halfvec`, because pgvector can't index larger `vector` columns.
 - **Tables:** `SYMBOLS_COLLECTION` and `COMMITS_COLLECTION` are table names here. Together with `service_registry` they are created in the first schema of the connection's `search_path`.
+
+### Milvus
+
+Used with `VECTOR_STORE=milvus`, see [Deployment](deployment.md#milvus-instead-of-qdrant) for the Docker setup. The Docker image
+includes the driver; when running from source, install it with `uv sync --extra milvus`.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MILVUS_URI` | `http://localhost:19530` | Server address. Milvus Lite file paths are not supported. |
+| `MILVUS_TOKEN` | `None` | `user:password`, or an API key for Zilliz Cloud. Use an `https://` `MILVUS_URI` when Milvus is on another host: semcode logs a warning at startup if the token would go over plain http to a non-local host. |
+| `MILVUS_DB_NAME` | empty | Milvus database to use; empty means `default`. The database must already exist. |
+
+- **Version:** Milvus 2.6.2 or later. semcode refuses to start with an older one.
+- **Collections:** besides `SYMBOLS_COLLECTION` and `COMMITS_COLLECTION`, semcode creates `service_registry`, so give each semcode instance its own database.
 
 ### MCP Server
 
@@ -263,7 +277,7 @@ This error aborts server startup — the server will not accept connections unti
 
 **To switch embedding providers on an existing index:**
 1. Stop the server
-2. Drop the collections with `make qdrant-clean`, or the tables with `make pgvector-clean` (see [Storage](storage.md#resetting))
+2. Drop the collections with `make qdrant-clean`, `make pgvector-clean` or `make milvus-clean` (see [Storage](storage.md#resetting))
 3. Update `EMBEDDINGS_PROVIDER` (and related vars) in `.env`
 4. Start the server — `ensure_collection()` will recreate the collection with the new dimensions
 5. Trigger a full reindex

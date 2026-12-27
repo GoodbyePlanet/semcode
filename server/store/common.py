@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -17,6 +18,10 @@ from server.store.base import SearchHit
 SYMBOL_TOKENS_FIELD = "symbol_name_tokens"
 
 FUZZY_MATCH_LIMIT = 50
+
+# Shorter name tokens are ignored and longer ones cut, in the index and in queries.
+MIN_TOKEN_LEN = 2
+MAX_TOKEN_LEN = 30
 
 # Reciprocal Rank Fusion constant for hybrid search, in Qdrant's convention: a result at
 # 0-based position p in one list contributes 1 / (RRF_K + p). Backends that count ranks
@@ -44,6 +49,17 @@ def commit_point_id(service: str, sha: str) -> str:
 
 def service_point_id(name: str) -> str:
     return _uuid5(f"service_registry:{name}")
+
+
+def name_tokens(text: str) -> list[str]:
+    """Split text the way the Qdrant backend's PREFIX text index does.
+
+    Tokens are purely alphanumeric, so they are safe inside any query syntax.
+    """
+    words = re.findall(r"[^\W_]+", text.lower())
+    return list(
+        dict.fromkeys(w[:MAX_TOKEN_LEN] for w in words if len(w) >= MIN_TOKEN_LEN)
+    )
 
 
 def service_to_payload(svc: ServiceConfig) -> dict[str, Any]:

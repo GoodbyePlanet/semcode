@@ -87,3 +87,35 @@ jobs:
         run: uv run pytest tests/store_contract --tb=short -q
         env:
           TEST_PGVECTOR_DSN: postgresql://postgres:test@localhost:5432/postgres
+
+  store-contract-milvus:
+    name: Store contract (Milvus ${{ matrix.milvus }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version and a current one.
+        milvus: [ "2.6.2", "3.0.8" ]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      # Not under `services:`, which can't pass the command the image needs.
+      - name: Start Milvus
+        run: >-
+          docker run -d --name milvus --security-opt seccomp:unconfined
+          -e DEPLOY_MODE=STANDALONE -e ETCD_USE_EMBED=true
+          -e ETCD_DATA_DIR=/var/lib/milvus/etcd -e COMMON_STORAGETYPE=local
+          -p 19530:19530 -p 9091:9091
+          milvusdb/milvus:v${{ matrix.milvus }} milvus run standalone
+      - name: Install dependencies
+        run: uv sync --frozen --all-groups --all-extras
+      - name: Wait for Milvus
+        run: >-
+          curl -sf --retry 90 --retry-delay 1 --retry-all-errors
+          http://localhost:9091/healthz || (docker logs milvus | tail -50; exit 1)
+      - name: Run contract tests
+        run: uv run pytest tests/store_contract --tb=short -q
+        env:
+          TEST_MILVUS_URI: http://localhost:19530

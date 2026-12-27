@@ -47,6 +47,9 @@ pgvector = [
     "asyncpg>=0.30.0",
     "pgvector>=0.5.1",
 ]
+milvus = [
+    "pymilvus>=3.0.0",
+]
 
 [dependency-groups]
 dev = [

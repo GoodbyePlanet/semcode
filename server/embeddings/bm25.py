@@ -3,11 +3,20 @@ from __future__ import annotations
 import asyncio
 
 from fastembed.sparse.bm25 import Bm25
+from fastembed.sparse.sparse_embedding_base import SparseEmbedding
 
 from server.embeddings.code_tokenizer import split_code_identifiers
 from server.store.base import SparseVector
 
 _provider: BM25SparseProvider | None = None
+
+
+def _to_sparse_vector(embedding: SparseEmbedding) -> SparseVector:
+    # fastembed's query weights are integers, which not every vector store accepts.
+    return SparseVector(
+        indices=embedding.indices.tolist(),
+        values=[float(v) for v in embedding.values],
+    )
 
 
 class BM25SparseProvider:
@@ -20,10 +29,7 @@ class BM25SparseProvider:
         embeddings = await loop.run_in_executor(
             None, lambda: list(self._model.passage_embed(prepared))
         )
-        return [
-            SparseVector(indices=e.indices.tolist(), values=e.values.tolist())
-            for e in embeddings
-        ]
+        return [_to_sparse_vector(e) for e in embeddings]
 
     async def embed_query(self, text: str) -> SparseVector:
         prepared = split_code_identifiers(text)
@@ -31,9 +37,7 @@ class BM25SparseProvider:
         [embedding] = await loop.run_in_executor(
             None, lambda: list(self._model.query_embed(prepared))
         )
-        return SparseVector(
-            indices=embedding.indices.tolist(), values=embedding.values.tolist()
-        )
+        return _to_sparse_vector(embedding)
 
 
 def get_sparse_embedding_provider() -> BM25SparseProvider:
