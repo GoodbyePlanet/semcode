@@ -6,7 +6,7 @@ sidebar_position: 1.5
 
 # Deployment
 
-semcode runs as three containers defined in `docker-compose.yaml`: Qdrant, the semcode MCP server, and
+semcode runs as three containers defined in `docker-compose.yaml`: Qdrant (or [PostgreSQL](#postgresql-instead-of-qdrant)), the semcode MCP server, and
 (optionally) a local Jina embedding model served by HuggingFace TEI.
 
 **Prerequisites:** Docker, and a GitHub token with `Contents: read` on the repos you want indexed. For running
@@ -50,11 +50,41 @@ See [Configuration](configuration.md) for every provider variable, and
 
 ---
 
+## PostgreSQL instead of Qdrant
+
+[Storage](storage.md) helps you choose between the two.
+
+**With the bundled PostgreSQL:** add `PGVECTOR=1` to any `docker-*` target. It layers `docker-compose.pgvector.yml` on
+top, which starts PostgreSQL with pgvector and leaves Qdrant out:
+
+```bash
+make docker-up PGVECTOR=1        # hosted provider
+make docker-up-jina PGVECTOR=1   # local Jina
+# or: docker compose -f docker-compose.yaml -f docker-compose.pgvector.yml up -d
+```
+
+Use the flag on every target from then on, because a plain `make docker-up` goes back to Qdrant. Before changing from
+one to the other, stop the old stack with `docker compose down` (add the same `-f` files it was started with). That
+keeps the data.
+
+**With a PostgreSQL you already run:** don't use the overlay. Set these in `.env` and start as usual:
+
+```bash
+VECTOR_STORE=pgvector
+PGVECTOR_DSN=postgresql://user:password@db.example.com:5432/semcode?sslmode=require
+```
+
+The bundled Qdrant still starts in this case, unused. See
+[Configuration](configuration.md#postgresql--pgvector) for the required version, extensions and connection poolers.
+
+---
+
 ## Services
 
 | Service                   | Profile | Port                         | Volume                                              | Purpose                |
 |---------------------------|---------|------------------------------|-----------------------------------------------------|------------------------|
 | **Qdrant**                | always  | `6333` (HTTP), `6334` (gRPC) | `qdrant_data`                                       | Vector DB              |
+| **PostgreSQL** (`postgres`) | `PGVECTOR=1` overlay, replaces Qdrant | `5433`                | `postgres_data`                                     | Vector DB              |
 | **Jina Embeddings** (TEI) | `jina`  | `8087`                       | `embeddings_cache`                                  | Embedding model server |
 | **semcode MCP**           | always  | `8090`                       | mounts `./config.yaml` read-only with `-with-config` | MCP + HTTP server      |
 | **Grafana LGTM** (`lgtm`) | `OBSERVABILITY=1` overlay | `3000` (Grafana), `4317`/`4318` (OTLP) | `lgtm_data` | Optional local telemetry stack and dashboard |
@@ -71,6 +101,8 @@ but other machines on the network cannot connect.
 That is deliberate: by default none of these services is authenticated. Anyone who can reach port `8090` can
 search the indexed (private) code and call `/reindex`, which spends your `GITHUB_TOKEN` quota and embedding
 credits, and anyone who can reach `6333` can read or delete the Qdrant collections directly.
+The bundled PostgreSQL on `5433` has a well-known default password, so set `PGVECTOR_PASSWORD` in `.env` before its
+first start if you plan to expose it.
 
 Inside the container semcode still binds to `0.0.0.0` (compose sets `MCP_HOST`), which Docker's port forwarding
 requires. To make the server reachable from other machines, change its mapping to `"8090:8090"` and turn on
@@ -164,7 +196,8 @@ The server speaks `streamable-http` by default at `http://localhost:8090/mcp`. S
 
 - **`stdio`** — the MCP client spawns the server itself:
   `uv run --directory /path/to/semcode python -m server.main` with `MCP_TRANSPORT=stdio`. Qdrant must still be
-  reachable (e.g. `docker compose up -d qdrant`) and dependencies installed (`uv sync`). `GITHUB_TOKEN`,
+  reachable (e.g. `docker compose up -d qdrant`) and dependencies installed (`uv sync`), or PostgreSQL with
+  `uv sync --extra pgvector`. `GITHUB_TOKEN`,
   `QDRANT_URL`, and the embedding variables are still read from `.env` in the project directory.
 - **`sse`** — the legacy MCP HTTP transport, superseded by `streamable-http`. Only use it for clients that don't
   support `streamable-http` yet. The endpoint is `http://localhost:8090/sse`.

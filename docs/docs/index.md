@@ -9,7 +9,7 @@ sidebar_position: 1
 
 semcode is an MCP server that provides **hybrid semantic search over code** from GitHub repositories. It parses source files into code symbols (classes, methods, functions) using Tree-sitter, indexes them with both dense and sparse embedding vectors, and retrieves them using Reciprocal Rank Fusion (RRF).
 
-**What it indexes:** code symbols from any configured GitHub repository. Each symbol (class, method, function, interface) is stored as a Qdrant point with its source text, metadata, and two embedding vectors.
+**What it indexes:** code symbols from any configured GitHub repository. Each symbol (class, method, function, interface) is stored in a vector database (Qdrant by default, or PostgreSQL with pgvector) with its source text, metadata, and two embedding vectors.
 
 **How it serves queries:** AI clients connect via MCP and call tools like `search_code`, `find_symbol`, and `find_usages`. Each search runs a hybrid query — dense semantic vectors find conceptually similar code; BM25 sparse vectors find exact and partial identifier matches. RRF merges both rankings into a single ordered result list.
 
@@ -27,7 +27,7 @@ semcode is an MCP server that provides **hybrid semantic search over code** from
 | [deployment.md](deployment.md) | Docker Compose setup, embedding paths, curated `config.yaml` services, GitHub token at scale, and MCP transports |
 | [observability.md](observability.md) | Opt-in OpenTelemetry metrics and traces, the local Grafana stack and dashboard, and Claude Code token and cost telemetry |
 | [http-api.md](http-api.md) | `POST /reindex` and `POST /reindex-history`, inline repo registration, and NDJSON frame shapes |
-| [qdrant-collections.md](qdrant-collections.md) | The `code_symbols`, `git_commits` and `service_registry` collections: vectors, HNSW settings, and payload fields |
+| [storage.md](storage.md) | Choosing between Qdrant and PostgreSQL, and what each collection stores |
 
 ---
 

@@ -10,11 +10,14 @@ SEMCODE_AUTH    := $(if $(strip $(MCP_AUTH_TOKEN)),-H "Authorization: Bearer $(s
 # (docker-compose.observability.yml), so no target needs an -observability twin.
 # Plain targets pick the overlay up through COMPOSE_FILE; the -with-config ones pass -f.
 OBSERVABILITY_OVERLAY := $(if $(filter 1 true yes,$(OBSERVABILITY)),docker-compose.observability.yml)
-export COMPOSE_FILE := docker-compose.yaml$(if $(OBSERVABILITY_OVERLAY),:$(OBSERVABILITY_OVERLAY))
-COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml $(if $(OBSERVABILITY_OVERLAY),-f $(OBSERVABILITY_OVERLAY))
+# PGVECTOR=1 does the same for PostgreSQL instead of Qdrant (docker-compose.pgvector.yml).
+PGVECTOR_OVERLAY := $(if $(filter 1 true yes,$(PGVECTOR)),docker-compose.pgvector.yml)
+OVERLAYS := $(PGVECTOR_OVERLAY) $(OBSERVABILITY_OVERLAY)
+export COMPOSE_FILE := docker-compose.yaml$(subst $() ,,$(addprefix :,$(OVERLAYS)))
+COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml $(addprefix -f ,$(OVERLAYS))
 GRAFANA_URL     := http://localhost:3000
 
-.PHONY: test-contract qdrant-clean qdrant-dashboard index-code index-history docker-build \
+.PHONY: test-contract qdrant-clean qdrant-dashboard pgvector-clean pgvector-psql index-code index-history docker-build \
         docker-build-restart docker-build-restart-jina docker-up docker-up-jina docker-logs docker-logs-semcode \
         docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
         docker-up-observability observability-down grafana-dashboard claude-otel
@@ -41,6 +44,15 @@ qdrant-clean:
 
 qdrant-dashboard:
 	open $(QDRANT_URL)/dashboard
+
+PGVECTOR_PSQL := docker compose -f docker-compose.yaml -f docker-compose.pgvector.yml exec postgres psql -U semcode
+
+pgvector-clean:
+	$(PGVECTOR_PSQL) -c 'DROP TABLE IF EXISTS code_symbols, git_commits'
+	@echo "PostgreSQL tables removed. The next reindex recreates them; until then searches fail."
+
+pgvector-psql:
+	$(PGVECTOR_PSQL)
 
 index-code:
 	curl -sf $(SEMCODE_AUTH) -X POST $(SEMCODE_URL)/reindex \

@@ -53,6 +53,14 @@ result = await self._client.query_points(
 
 ---
 
+:::note PostgreSQL
+
+This page describes the Qdrant backend. With `VECTOR_STORE=pgvector`, the same two searches and the same RRF formula
+run in one SQL statement (`server/store/pgvector/symbols.py`), and mid-word name lookups use an index instead of a
+scan. See [Storage](storage.md#postgresql-tables).
+
+:::
+
 ## RRF Fusion
 
 Reciprocal Rank Fusion combines two ranked lists using the formula:

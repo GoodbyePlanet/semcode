@@ -90,7 +90,7 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` or `pgvector` (PostgreSQL). Switching needs a full reindex. |
+| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` or `pgvector` (PostgreSQL). Switching needs a full reindex, see [Storage](storage.md). |
 | `SYMBOLS_COLLECTION` | `code_symbols` | Collection name for code symbol vectors. The older `QDRANT_COLLECTION` is still accepted. |
 | `COMMITS_COLLECTION` | `git_commits` | Collection name for git commit history vectors. The older `QDRANT_COMMITS_COLLECTION` is still accepted. |
 
@@ -103,11 +103,13 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 
 ### PostgreSQL + pgvector
 
-Used with `VECTOR_STORE=pgvector`, which also needs the optional dependencies: `uv sync --extra pgvector`.
+Used with `VECTOR_STORE=pgvector`, see [Deployment](deployment.md#postgresql-instead-of-qdrant) for the Docker setup. The Docker image
+includes the driver; when running from source, install it with `uv sync --extra pgvector`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PGVECTOR_DSN` | `None` | Required. Connection string, e.g. `postgresql://user:password@host:5432/dbname`. Add `?sslmode=require` when PostgreSQL is on another host: semcode logs a warning at startup if a password could be sent without TLS. |
+| `PGVECTOR_PASSWORD` | `semcode` | Read only by `docker-compose.pgvector.yml`: the password of the bundled PostgreSQL, applied when its volume is first created. |
 | `PGVECTOR_PREPARED_STATEMENTS` | `true` | Set to `false` behind PgBouncer in transaction mode, such as the connection poolers of Supabase and Neon. |
 
 - **Version:** pgvector 0.8.0 or later. Versions before 0.8.4 log a warning, because they can corrupt vector indexes when indexing overlaps with vacuum.
@@ -229,7 +231,7 @@ different repo.
 endpoint.
 
 **No deregistration**: there's currently no way to remove a registered service short of deleting its point
-directly from the `service_registry` Qdrant collection. It will never be auto-pruned — `prune_orphaned_services`
+directly from the `service_registry` collection or table. It will never be auto-pruned — `prune_orphaned_services`
 treats every merged service (config.yaml + registry) as known-good.
 
 **No new access control**: registering a repo needs no more than any other `POST /reindex` call — providing `repo`
@@ -248,7 +250,7 @@ App installed org-wide (`Contents: read`, all repositories) avoids that upkeep.
 
 ## Startup Validation
 
-`QdrantStore.ensure_collection()` runs in the server's **lifespan context** (`server/main.py`) — at boot, before any requests are served. If the Qdrant collection already exists, its vector dimension is compared against the configured provider's `dimensions` value. A mismatch raises:
+`ensure_collection()` runs in the server's **lifespan context** (`server/main.py`) — at boot, before any requests are served. If the collection (or PostgreSQL table) already exists, its vector dimension is compared against the configured provider's `dimensions` value. A mismatch raises:
 
 ```
 RuntimeError: Qdrant collection 'code_symbols' was created with vector size 768,
@@ -261,7 +263,7 @@ This error aborts server startup — the server will not accept connections unti
 
 **To switch embedding providers on an existing index:**
 1. Stop the server
-2. Drop the Qdrant collection (via Qdrant dashboard or API)
+2. Drop the collections with `make qdrant-clean`, or the tables with `make pgvector-clean` (see [Storage](storage.md#resetting))
 3. Update `EMBEDDINGS_PROVIDER` (and related vars) in `.env`
 4. Start the server — `ensure_collection()` will recreate the collection with the new dimensions
 5. Trigger a full reindex

@@ -6,7 +6,8 @@ WORKDIR /app
 
 # Install Python dependencies (fails loudly on lockfile drift instead of silently re-resolving)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-editable
+# with every vector store driver, so VECTOR_STORE works without rebuilding the image
+RUN uv sync --frozen --no-dev --no-editable --all-extras
 
 # Copy server source. config.yaml is intentionally not baked in — mount it at
 # runtime (see docker-compose.yaml) if you use it; without one, load_services()
