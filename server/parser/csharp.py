@@ -66,8 +66,9 @@ def _docstring(node: Node, source: bytes) -> str | None:
     prev = node.prev_sibling
     lines: list[str] = []
     while prev is not None:
-        if prev.type == "comment":
-            text = _node_text(prev, source)
+        # Grammar >=0.25 has a dedicated node for `///`, which includes the newline.
+        if prev.type in ("comment", "documentation_comment"):
+            text = _node_text(prev, source).rstrip("\r\n")
             if text.startswith("///"):
                 lines.insert(0, text)
                 prev = prev.prev_sibling
@@ -258,11 +259,9 @@ def _walk(
             body = next(
                 (c for c in child.children if c.type == "declaration_list"), None
             )
-            if body is not None:
-                _walk(body, source, file_path, sub_pkg, symbols)
-            else:
-                # file-scoped namespace — siblings after this node belong to it
-                pass
+            # File-scoped namespaces have no body: grammar >=0.25 nests the types in
+            # the namespace node, older grammars leave them as siblings.
+            _walk(body or child, source, file_path, sub_pkg, symbols)
 
 
 class CSharpParser:

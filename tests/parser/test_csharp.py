@@ -1,6 +1,19 @@
 from __future__ import annotations
 
+import pytest
+
 from server.parser.csharp import CSharpParser
+
+_TYPE_SOURCE = """\
+/// <summary>
+/// Handles orders.
+/// </summary>
+public class Orders
+{
+    /// <summary>Places an order.</summary>
+    public void Place() { }
+}
+"""
 
 
 def test_empty_file_returns_no_symbols() -> None:
@@ -46,3 +59,32 @@ def test_canonical_user_controller_fixture(read_fixture) -> None:
     for s in syms:
         assert s.language == "csharp"
         assert s.file_path == "svc/UserController.cs"
+
+
+@pytest.mark.parametrize(
+    ("source", "package"),
+    [
+        pytest.param(f"namespace Shop;\n\n{_TYPE_SOURCE}", "Shop", id="file-scoped"),
+        pytest.param(f"namespace Shop\n{{\n{_TYPE_SOURCE}}}\n", "Shop", id="block"),
+        pytest.param(_TYPE_SOURCE, None, id="global"),
+    ],
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_namespace_styles_keep_symbols_and_docstrings(
+    source: str, package: str | None, newline: str
+) -> None:
+    src = source.replace("\n", newline).encode()
+    syms = CSharpParser().parse_file(src, "svc/Orders.cs")
+
+    assert [(s.name, s.symbol_type, s.package) for s in syms] == [
+        ("Orders", "class", package),
+        ("Place", "method", package),
+    ]
+    orders, place = syms
+    assert orders.docstring is not None
+    assert orders.docstring.splitlines() == [
+        "/// <summary>",
+        "/// Handles orders.",
+        "/// </summary>",
+    ]
+    assert place.docstring == "/// <summary>Places an order.</summary>"
