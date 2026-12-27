@@ -10,6 +10,13 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.13.4](https://github.com/GoodbyePlanet/semcode/compare/v1.13.3...v1.13.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* support tree-sitter-c-sharp 0.25 in the C# parser ([#209](https://github.com/GoodbyePlanet/semcode/issues/209)) ([dd32988](https://github.com/GoodbyePlanet/semcode/commit/dd32988c9a0bedb7a62c7212e121dbc457ffe995))
+
 ## [1.13.3](https://github.com/GoodbyePlanet/semcode/compare/v1.13.2...v1.13.3) (2026-12-18)
 
 
