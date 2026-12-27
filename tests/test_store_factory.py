@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -34,6 +35,16 @@ def test_default_backend_is_qdrant(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_unknown_backend_fails_validation() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, VECTOR_STORE="nope")
+
+
+def test_missing_driver_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "vector_store", "pgvector")
+    for module in [m for m in sys.modules if m.startswith("server.store.pgvector")]:
+        monkeypatch.delitem(sys.modules, module)
+    monkeypatch.setitem(sys.modules, "asyncpg", None)
+
+    with pytest.raises(RuntimeError, match="--extra pgvector"):
+        build_stores(dimensions=8)
 
 
 async def test_qdrant_stores_share_one_client_closed_once() -> None:

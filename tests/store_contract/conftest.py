@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 import pytest
+from pydantic import SecretStr
 
 from server.config import settings
 from server.store.base import Stores
@@ -41,9 +42,37 @@ async def _qdrant(url: str, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[St
         await stores.close()
 
 
+@asynccontextmanager
+async def _pgvector(dsn: str, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Stores]:
+    import asyncpg
+
+    # A schema per test isolates every table, including the fixed registry one.
+    schema = f"contract_{uuid.uuid4().hex}"
+    admin = await asyncpg.connect(dsn)
+    # Outside the test's schema, or dropping that would drop the extensions too.
+    for extension in ("vector", "pg_trgm"):
+        await admin.execute(
+            f"CREATE EXTENSION IF NOT EXISTS {extension} WITH SCHEMA public"
+        )
+    await admin.execute(f"CREATE SCHEMA {schema}")
+    separator = "&" if "?" in dsn else "?"
+    scoped = f"{dsn}{separator}search_path={schema},public"
+    monkeypatch.setattr(settings, "vector_store", "pgvector")
+    monkeypatch.setattr(settings, "pgvector_dsn", SecretStr(scoped))
+
+    stores = build_stores(DIMENSIONS)
+    try:
+        yield stores
+    finally:
+        await stores.close()
+        await admin.execute(f"DROP SCHEMA {schema} CASCADE")
+        await admin.close()
+
+
 _Backend = Callable[[str, pytest.MonkeyPatch], AbstractAsyncContextManager[Stores]]
 _BACKENDS: dict[str, tuple[str, _Backend]] = {
     "qdrant": ("TEST_QDRANT_URL", _qdrant),
+    "pgvector": ("TEST_PGVECTOR_DSN", _pgvector),
 }
 
 

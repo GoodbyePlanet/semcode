@@ -42,6 +42,12 @@ dependencies = [
     "opentelemetry-instrumentation-httpx==0.65b0",
 ]
 
+[project.optional-dependencies]
+pgvector = [
+    "asyncpg>=0.30.0",
+    "pgvector>=0.5.1",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",

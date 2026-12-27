@@ -130,6 +130,15 @@ async def test_source_with_nul_byte_is_stored(stores: Stores) -> None:
     assert hit.payload["source"].replace("\x00", "") == "ab"
 
 
+async def test_very_long_name_is_stored(stores: Stores) -> None:
+    """CSS selector lists and headings become names of any length."""
+    name = " ".join(f"heading{i * 7919}" for i in range(1000))
+    await add(stores.symbols, symbol(name))
+
+    (hit,) = await stores.symbols.find_by_name("heading7919")
+    assert hit.payload["symbol_name"][:1000] == name[:1000]
+
+
 async def test_very_long_source_is_stored(stores: Stores) -> None:
     """Backends with a size limit may truncate the source, but keep its start."""
     source = "".join(f"line {i} ž\n" for i in range(14_000))
@@ -231,6 +240,8 @@ async def test_reads_are_complete_beyond_one_page(stores: Stores) -> None:
         ("get_user", {"get_user_by_id"}),
         ("rder", {"placeOrder", "OrderService"}),  # inside a subword
         ("RDER", {"placeOrder", "OrderService"}),
+        ("x order", {"placeOrder", "OrderService"}),  # one-letter words are ignored
+        ("O", {"placeOrder", "OrderService", "GetWebAuthnSession"}),
         ("missing", set()),
     ],
 )
@@ -292,6 +303,14 @@ async def test_find_by_name_filters(
     assert len(await stores.symbols.find_by_name(query, exact=exact)) == 2
     hits = await stores.symbols.find_by_name(query, exact=exact, **{field: value})
     assert [h.payload for h in hits] == [match]
+
+
+async def test_find_by_name_fragment_with_a_wildcard_character(
+    stores: Stores,
+) -> None:
+    await add(stores.symbols, symbol("get_user"), symbol("getXuser"), symbol("user"))
+
+    assert names(await stores.symbols.find_by_name("t_u")) == ["get_user"]
 
 
 async def test_find_by_name_caps_partial_matches(stores: Stores) -> None:

@@ -90,7 +90,7 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` is the only one available today. |
+| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` or `pgvector` (PostgreSQL). Switching needs a full reindex. |
 | `SYMBOLS_COLLECTION` | `code_symbols` | Collection name for code symbol vectors. The older `QDRANT_COLLECTION` is still accepted. |
 | `COMMITS_COLLECTION` | `git_commits` | Collection name for git commit history vectors. The older `QDRANT_COMMITS_COLLECTION` is still accepted. |
 
@@ -100,6 +100,20 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 |----------|---------|-------------|
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant server URL |
 | `QDRANT_API_KEY` | `None` | API key sent as the `api-key` header. Required for Qdrant Cloud or any Qdrant started with `service.api_key`. Use an `https://` `QDRANT_URL` when Qdrant is on another host: semcode logs a warning at startup if the key would go over plain http to a non-local host. With the bundled `docker-compose.yaml`, the same `.env` value also turns on auth for the `qdrant` service, and `make qdrant-clean` sends it too. |
+
+### PostgreSQL + pgvector
+
+Used with `VECTOR_STORE=pgvector`, which also needs the optional dependencies: `uv sync --extra pgvector`.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PGVECTOR_DSN` | `None` | Required. Connection string, e.g. `postgresql://user:password@host:5432/dbname`. Add `?sslmode=require` when PostgreSQL is on another host: semcode logs a warning at startup if a password could be sent without TLS. |
+| `PGVECTOR_PREPARED_STATEMENTS` | `true` | Set to `false` behind PgBouncer in transaction mode, such as the connection poolers of Supabase and Neon. |
+
+- **Version:** pgvector 0.8.0 or later. Versions before 0.8.4 log a warning, because they can corrupt vector indexes when indexing overlaps with vacuum.
+- **Extensions:** semcode creates `vector` and `pg_trgm` if they are missing. If its database role may not do that, have an administrator run `CREATE EXTENSION` for both first.
+- **Embedding size:** up to 4,000 dimensions. Above 2,000, vectors are stored as half-precision `halfvec`, because pgvector can't index larger `vector` columns.
+- **Tables:** `SYMBOLS_COLLECTION` and `COMMITS_COLLECTION` are table names here. Together with `service_registry` they are created in the first schema of the connection's `search_path`.
 
 ### MCP Server
 

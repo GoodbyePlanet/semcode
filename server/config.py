@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
-VectorStoreName = Literal["qdrant"]
+VectorStoreName = Literal["qdrant", "pgvector"]
 SourceName = Literal["github", "gitlab"]
 _SOURCE_LABELS: dict[str, str] = {"github": "GitHub", "gitlab": "GitLab"}
 
@@ -152,6 +152,20 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_qdrant_api_key_is_unset(cls, value: Any) -> Any:
         # An empty `QDRANT_API_KEY=` line in .env means "no key", not an empty header.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    # Required with VECTOR_STORE=pgvector: postgresql://user:password@host:5432/dbname
+    pgvector_dsn: SecretStr | None = Field(default=None, alias="PGVECTOR_DSN")
+    # Turn off behind PgBouncer in transaction mode, e.g. Supabase's or Neon's pooler.
+    pgvector_prepared_statements: bool = Field(
+        default=True, alias="PGVECTOR_PREPARED_STATEMENTS"
+    )
+
+    @field_validator("pgvector_dsn", mode="before")
+    @classmethod
+    def _blank_pgvector_dsn_is_unset(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
             return None
         return value
