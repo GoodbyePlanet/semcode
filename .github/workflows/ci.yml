@@ -27,7 +27,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install dependencies
-        run: uv sync --frozen --all-groups
+        run: uv sync --frozen --all-groups --all-extras
       - name: Run tests
         run: uv run pytest --tb=short -q
 
@@ -50,8 +50,40 @@ jobs:
         with:
           enable-cache: true
       - name: Install dependencies
-        run: uv sync --frozen --all-groups
+        run: uv sync --frozen --all-groups --all-extras
       - name: Run contract tests
         run: uv run pytest tests/store_contract --tb=short -q
         env:
           TEST_QDRANT_URL: http://localhost:6333
+
+  store-contract-pgvector:
+    name: Store contract (pgvector ${{ matrix.pgvector }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version and a current one.
+        pgvector: [ "0.8.0", "1.0.0" ]
+    services:
+      postgres:
+        image: pgvector/pgvector:${{ matrix.pgvector }}-pg17
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen --all-groups --all-extras
+      - name: Run contract tests
+        run: uv run pytest tests/store_contract --tb=short -q
+        env:
+          TEST_PGVECTOR_DSN: postgresql://postgres:test@localhost:5432/postgres

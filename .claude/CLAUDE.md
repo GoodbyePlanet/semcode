@@ -19,7 +19,7 @@ uv sync --group dev       # include test/dev deps
 uv run pytest                          # all tests
 uv run pytest tests/parser/            # parser tests only
 uv run pytest tests/test_pipeline.py   # single test file
-make test-contract                     # vector store contract tests, on a throwaway Qdrant (Docker)
+make test-contract                     # vector store contract tests, on throwaway databases (Docker)
 
 # Docker (Qdrant + optional local Jina TEI)
 make docker-up            # hosted embeddings provider
@@ -62,6 +62,8 @@ All server code lives under `server/`. The system has two main phases: **ingesti
 - `store/base.py` defines the neutral types and the `SymbolStore` / `CommitStore` / `ServiceRegistry` protocols;
   `store/factory.py` picks the backend from `VECTOR_STORE`. Code outside `store/<backend>/` must not import a database
   client. Ids, `RRF_K` and other shared helpers live in `store/common.py`
+- `store/pgvector/` is the PostgreSQL backend (optional extra `pgvector`); hybrid search is one SQL statement in
+  `symbols.py`, and `convert.py` adapts values to PostgreSQL's limits
 - `store/qdrant/symbols.py` runs hybrid search via Qdrant `FusionQuery(fusion=RRF)` — combines dense and BM25 sparse results
   using Reciprocal Rank Fusion
 - `store/qdrant/commits.py` handles commit search (dense-only)

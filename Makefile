@@ -19,13 +19,20 @@ GRAFANA_URL     := http://localhost:3000
         docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
         docker-up-observability observability-down grafana-dashboard claude-otel
 
-# Runs the vector store contract tests against a throwaway Qdrant on its own port, so an
-# index on the default port is never involved.
+# Runs the vector store contract tests against throwaway databases on their own ports, so
+# an index on the default ports is never involved.
 test-contract:
-	@docker run -d --rm --name semcode-test-qdrant -p 127.0.0.1:16334:6333 qdrant/qdrant:v1.21.0 >/dev/null
-	@trap 'docker stop semcode-test-qdrant >/dev/null' EXIT; \
+	@trap 'docker stop semcode-test-qdrant semcode-test-pgvector >/dev/null' EXIT; \
+	docker run -d --rm --name semcode-test-qdrant -p 127.0.0.1:16334:6333 qdrant/qdrant:v1.21.0 >/dev/null && \
+	docker run -d --rm --name semcode-test-pgvector -e POSTGRES_PASSWORD=test \
+		-p 127.0.0.1:15434:5432 pgvector/pgvector:1.0.0-pg17 >/dev/null && \
 	curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:16334/readyz >/dev/null && \
-	TEST_QDRANT_URL=http://localhost:16334 uv run --frozen pytest tests/store_contract -q
+	for i in $$(seq 30); do \
+		docker exec semcode-test-pgvector pg_isready -q -h 127.0.0.1 && break; sleep 1; \
+	done && \
+	TEST_QDRANT_URL=http://localhost:16334 \
+	TEST_PGVECTOR_DSN=postgresql://postgres:test@localhost:15434/postgres \
+	uv run --frozen --all-extras pytest tests/store_contract -q
 
 qdrant-clean:
 	curl -sf $(QDRANT_AUTH) -X DELETE $(QDRANT_URL)/collections/code_symbols && \
