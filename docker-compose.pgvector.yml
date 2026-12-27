@@ -1,0 +1,49 @@
+# Optional overlay: stores the index in PostgreSQL + pgvector instead of Qdrant.
+# Add PGVECTOR=1 to any docker-* Makefile target, or use it directly:
+#   docker compose -f docker-compose.yaml -f docker-compose.pgvector.yml up -d
+# To use a PostgreSQL you already run, skip this file: set VECTOR_STORE and PGVECTOR_DSN
+# in .env instead (see docs/docs/deployment.md).
+services:
+  # Not needed here. A profile nobody activates keeps it from starting.
+  qdrant:
+    profiles: [qdrant]
+
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg17
+    # Loopback only, like every port in this stack. 5433, because 5432 is often taken by
+    # a PostgreSQL on the host.
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: semcode
+      POSTGRES_DB: semcode
+      # Applied only when the volume is first created; changing it later needs ALTER ROLE.
+      POSTGRES_PASSWORD: ${PGVECTOR_PASSWORD:-semcode}
+    # Parallel HNSW index builds share memory; Docker's default of 64 MB is too little.
+    shm_size: 256mb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first-time setup PostgreSQL only listens on its socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "semcode"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  semcode:
+    environment:
+      # These win over the same variables in .env (environment beats env_file).
+      VECTOR_STORE: pgvector
+      PGVECTOR_DSN: postgresql://semcode@postgres:5432/semcode
+      # Separate from the DSN, so the password needs no URL escaping.
+      PGPASSWORD: ${PGVECTOR_PASSWORD:-semcode}
+    # !override drops the base file's dependency on qdrant.
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      jina-embeddings:
+        condition: service_healthy
+        required: false
+
+volumes:
+  postgres_data:

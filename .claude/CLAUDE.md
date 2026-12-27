@@ -31,6 +31,8 @@ make grafana-dashboard    # open Grafana (http://localhost:3000)
 make observability-down   # stop the Grafana stack
 make claude-otel          # start Claude Code exporting telemetry to the stack, this session only
 
+make docker-up PGVECTOR=1      # PostgreSQL + pgvector instead of Qdrant (works on any docker-* target)
+
 # Trigger indexing
 make index-code           # POST /reindex
 make index-history        # POST /reindex-history
@@ -38,6 +40,10 @@ make index-history        # POST /reindex-history
 # Qdrant utilities
 make qdrant-clean         # delete all collections
 make qdrant-dashboard     # open Qdrant UI
+
+# PostgreSQL utilities (Docker setup)
+make pgvector-clean       # drop the index tables
+make pgvector-psql        # open a SQL prompt
 ```
 
 ## Architecture

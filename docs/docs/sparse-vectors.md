@@ -81,7 +81,7 @@ Both paths apply `split_code_identifiers` before calling the model.
 
 ## Sparse Vector Structure
 
-Both methods return `SparseVector` objects from the `qdrant_client` library:
+Both methods return `SparseVector` objects (`server/store/base.py`), which each storage backend converts to its own type:
 
 ```python
 SparseVector(
@@ -94,7 +94,7 @@ Only terms with non-zero weight are stored — hence "sparse." A typical code sy
 
 ### Qdrant Collection Configuration
 
-The sparse vector is stored under the `text-sparse` named vector with:
+With `VECTOR_STORE=pgvector` the vector goes into an unindexed `sparsevec` column instead, see [Storage](storage.md#postgresql-tables). In Qdrant it is stored under the `text-sparse` named vector with:
 
 ```python
 SparseVectorParams(index=SparseIndexParams(on_disk=False))
@@ -108,7 +108,7 @@ SparseVectorParams(index=SparseIndexParams(on_disk=False))
 
 **No configuration path for the sparse provider** — BM25 is hardwired. Unlike the dense provider (where `EMBEDDINGS_PROVIDER` selects from five options), there is no way to substitute a different sparse model (e.g., SPLADE) without code changes.
 
-**In-memory sparse index** — `on_disk=False` is not configurable. On very large codebases, the sparse index memory footprint may become a concern. Qdrant supports `on_disk=True` for sparse vectors, but switching requires dropping and recreating the collection.
+**In-memory sparse index (Qdrant)** — `on_disk=False` is not configurable. On very large codebases, the sparse index memory footprint may become a concern. Qdrant supports `on_disk=True` for sparse vectors, but switching requires dropping and recreating the collection.
 
 **BM25 text still omits some dense-only metadata** — the text passed to BM25 (`_build_bm25_text`) folds in name, package, annotations, and HTTP method/route alongside `signature + docstring + source`, but the dense preamble's service name, language, and symbol-type phrasing (e.g. "Java method") remain dense-only. A keyword search for "POST /orders" now matches via the sparse path; a search for "Java method" still will not, unless those words appear literally in the source code.
 
