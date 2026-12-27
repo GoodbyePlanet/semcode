@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 
 from fastembed.sparse.bm25 import Bm25
-from qdrant_client.models import SparseVector
 
 from server.embeddings.code_tokenizer import split_code_identifiers
+from server.store.base import SparseVector
 
 _provider: BM25SparseProvider | None = None
 

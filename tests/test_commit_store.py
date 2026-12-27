@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import server.store.commit_store as commit_store_module
-from server.store.client import WRITE_CONCURRENCY
-from server.store.commit_store import CommitStore
+import server.store.qdrant.commits as commit_store_module
+from server.store.common import WRITE_CONCURRENCY
+from server.store.qdrant import QdrantCommitStore
 
 
 class _TrackingClient:
@@ -35,8 +35,8 @@ class _TrackingClient:
         await self._enter()
 
 
-def _store(client: Any) -> CommitStore:
-    store = CommitStore.__new__(CommitStore)
+def _store(client: Any) -> QdrantCommitStore:
+    store = QdrantCommitStore.__new__(QdrantCommitStore)
     store._client = client
     store._collection = "git_commits"
     return store

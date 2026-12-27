@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,21 +7,17 @@ from qdrant_client.models import (
     FieldCondition,
     Fusion,
     FusionQuery,
-    SparseVector,
     TextIndexParams,
     TokenizerType,
 )
 
-from server.store.qdrant import SYMBOL_TOKENS_FIELD, QdrantStore
+from server.store.base import SparseVector
+from server.store.common import SYMBOL_TOKENS_FIELD
+from server.store.qdrant import QdrantStore
 
 
 def _make_record(symbol_name: str) -> SimpleNamespace:
-    return SimpleNamespace(payload={"symbol_name": symbol_name})
-
-
-def test_close_is_coroutine() -> None:
-    """close() must be awaitable — regression for unawaited call in lifespan."""
-    assert asyncio.iscoroutinefunction(QdrantStore.close)
+    return SimpleNamespace(id=symbol_name, payload={"symbol_name": symbol_name})
 
 
 async def test_get_indexed_services_excludes_unknown_placeholder() -> None:

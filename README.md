@@ -135,7 +135,7 @@ Ask your agent in plain English:
 | `reindex`               | Index one or all services (incremental by default; `force` to re-embed)            |
 | `index_history`         | Index git commit history                                                           |
 | `list_indexed_services` | Indexed services with file/chunk counts, languages and last-indexed time           |
-| `index_stats`           | Qdrant collection statistics and configured services                               |
+| `index_stats`           | Vector store statistics and configured services                                    |
 
 **Prompts:** `service_overview(service)` walks the agent through an architectural overview of one service —
 HTTP entry points, domain types, framework conventions. `system_design_overview` does the whole system: service

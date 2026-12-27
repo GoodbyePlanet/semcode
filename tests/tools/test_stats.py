@@ -50,7 +50,7 @@ async def test_list_indexed_services_formats_stats_sorted_by_name() -> None:
     assert "Chunks: 10" in result
 
 
-async def test_index_stats_reports_qdrant_error(call_state: dict) -> None:
+async def test_index_stats_reports_store_error(call_state: dict) -> None:
     index_stats = _tool("index_stats")
     store = AsyncMock()
     store.collection_info.side_effect = RuntimeError("connection refused")
@@ -62,7 +62,7 @@ async def test_index_stats_reports_qdrant_error(call_state: dict) -> None:
         mock_settings.load_services.return_value = []
         result = await index_stats()
 
-    assert "Could not reach Qdrant" in result
+    assert "Could not reach the vector store" in result
     assert "connection refused" in result
     assert call_state["outcome"] == "upstream_error"
 
