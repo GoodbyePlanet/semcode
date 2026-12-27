@@ -6,8 +6,8 @@ sidebar_position: 8
 
 # Qdrant Collections
 
-semcode stores everything in Qdrant. Collection names are configurable via `QDRANT_COLLECTION` and
-`QDRANT_COMMITS_COLLECTION` (see [Configuration](configuration.md#qdrant)).
+semcode stores everything in Qdrant. Collection names are configurable via `SYMBOLS_COLLECTION` and
+`COMMITS_COLLECTION` (see [Configuration](configuration.md#vector-store)).
 
 ---
 

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import warnings
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from server.config import Settings
-from server.store import client as client_module
-from server.store.client import is_cleartext_remote, make_qdrant_client
-from server.store.commit_store import CommitStore
-from server.store.qdrant import QdrantStore
-from server.store.service_registry import ServiceRegistry
+from server.store.common import is_cleartext_remote
+from server.store.qdrant import client as client_module
+from server.store.qdrant.client import make_qdrant_client
 
 
 def test_passes_api_key_when_set() -> None:
@@ -62,20 +60,3 @@ def test_silences_client_insecure_key_warning() -> None:
 )
 def test_is_cleartext_remote(url: str, expected: bool) -> None:
     assert is_cleartext_remote(url) is expected
-
-
-@pytest.mark.parametrize(
-    ("module", "build"),
-    [
-        ("server.store.qdrant", lambda: QdrantStore(dimensions=8)),
-        ("server.store.commit_store", lambda: CommitStore(dimensions=8)),
-        ("server.store.service_registry", ServiceRegistry),
-    ],
-)
-def test_every_store_uses_the_shared_factory(module: str, build) -> None:
-    sentinel = MagicMock()
-    with patch(f"{module}.make_qdrant_client", return_value=sentinel) as factory:
-        store = build()
-
-    factory.assert_called_once_with()
-    assert store._client is sentinel

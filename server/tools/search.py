@@ -10,7 +10,7 @@ from server.embeddings import get_embedding_provider
 from server.embeddings.bm25 import get_sparse_embedding_provider
 from server.indexer.sources.factory import get_source
 from server.state import get_service_registry, get_store
-from server.store.service_registry import load_effective_services
+from server.store.services import load_effective_services
 from server.telemetry import (
     CACHE_BYPASS,
     CACHE_HIT,
@@ -278,7 +278,7 @@ def register_search_tools(mcp: MCPServer) -> None:
         if symbol_name is None:
             return f"```\n{content}\n```"
 
-        # Find the symbol in Qdrant for precise line numbers
+        # Find the symbol in the index for precise line numbers
         results = await store.find_by_name(name=symbol_name, exact=True)
         matched = [r for r in results if r.payload.get("file_path") == file_path]
 

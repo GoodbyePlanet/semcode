@@ -36,15 +36,15 @@ def register_stats_tools(mcp: MCPServer) -> None:
 
     @mcp.tool()
     async def index_stats() -> str:
-        """Show Qdrant collection statistics and configured services."""
+        """Show vector store statistics and configured services."""
         store = get_store()
 
         try:
             info = await store.collection_info()
         except Exception as exc:
-            logger.exception("Failed to reach Qdrant")
+            logger.exception("Failed to reach the vector store")
             record_outcome(OUTCOME_UPSTREAM_ERROR)
-            return f"Could not reach Qdrant: {exc}"
+            return f"Could not reach the vector store: {exc}"
 
         configured = settings.load_services()
         registered = await get_service_registry().list_all()

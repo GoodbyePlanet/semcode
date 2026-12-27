@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from server.state import get_service_registry
-from server.store.service_registry import load_effective_services
+from server.store.services import load_effective_services
 
 
 async def unknown_service_message(service: str) -> str:

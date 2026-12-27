@@ -17,8 +17,8 @@ from server.indexer.pipeline import ProgressEvent, drain_batches, embed_batch_si
 from server.indexer.sources.base import CodeSource, SourceCommit
 from server.indexer.sources.factory import get_source
 from server.state import get_reindex_lock, get_service_registry
-from server.store.commit_store import CommitStore
-from server.store.service_registry import ServiceRegistry, load_effective_services
+from server.store.base import CommitStore, ServiceRegistry
+from server.store.services import load_effective_services
 from server.telemetry import (
     COMMIT_DIFF_UPDATED,
     COMMIT_NEW,

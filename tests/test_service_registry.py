@@ -4,13 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from server.config import ServiceConfig, settings
-from server.store.service_registry import ServiceRegistry, load_effective_services
+from server.store.qdrant import QdrantServiceRegistry
+from server.store.services import load_effective_services
 
 
-def _make_registry() -> ServiceRegistry:
-    registry = ServiceRegistry.__new__(ServiceRegistry)
-    registry._client = MagicMock()
-    return registry
+def _make_registry() -> QdrantServiceRegistry:
+    return QdrantServiceRegistry(MagicMock())
 
 
 def _point(payload: dict) -> SimpleNamespace:

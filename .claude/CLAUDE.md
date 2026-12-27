@@ -58,9 +58,12 @@ All server code lives under `server/`. The system has two main phases: **ingesti
 
 ### Retrieval (`server/store/`, `server/tools/`)
 
-- `store/qdrant.py` runs hybrid search via Qdrant `FusionQuery(fusion=RRF)` — combines dense and BM25 sparse results
+- `store/base.py` defines the neutral types and the `SymbolStore` / `CommitStore` / `ServiceRegistry` protocols;
+  `store/factory.py` picks the backend from `VECTOR_STORE`. Code outside `store/<backend>/` must not import a database
+  client. Ids, `RRF_K` and other shared helpers live in `store/common.py`
+- `store/qdrant/symbols.py` runs hybrid search via Qdrant `FusionQuery(fusion=RRF)` — combines dense and BM25 sparse results
   using Reciprocal Rank Fusion
-- `store/commit_store.py` handles commit search (dense-only)
+- `store/qdrant/commits.py` handles commit search (dense-only)
 - `tools/` contains the MCP tool implementations: `search.py`, `index.py`, `history.py`, `stats.py`
 
 ### MCP interface (`server/main.py`)

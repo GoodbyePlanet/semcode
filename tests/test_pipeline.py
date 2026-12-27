@@ -17,7 +17,7 @@ from server.indexer.pipeline import (
 )
 from server.indexer.sources.github import GitHubSource
 from server.parser.base import CodeSymbol, ParseError
-from server.store.qdrant import SYMBOL_TOKENS_FIELD
+from server.store.common import SYMBOL_TOKENS_FIELD
 from server.telemetry import current_embedding_purpose
 from tests.conftest import OtelRecorder
 

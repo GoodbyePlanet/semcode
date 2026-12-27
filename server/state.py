@@ -3,23 +3,21 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 
-from server.store.commit_store import CommitStore
-from server.store.qdrant import QdrantStore
-from server.store.service_registry import ServiceRegistry
+from server.store.base import CommitStore, ServiceRegistry, SymbolStore
 
-_store: QdrantStore | None = None
+_store: SymbolStore | None = None
 _commit_store: CommitStore | None = None
 _service_registry: ServiceRegistry | None = None
 _reindex_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
-def get_store() -> QdrantStore:
+def get_store() -> SymbolStore:
     if _store is None:
         raise RuntimeError("Store not initialized")
     return _store
 
 
-def set_store(store: QdrantStore) -> None:
+def set_store(store: SymbolStore) -> None:
     global _store
     _store = store
 

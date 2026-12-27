@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import (
+    AliasChoices,
     BaseModel,
     Field,
     PrivateAttr,
@@ -14,6 +15,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings
 
+VectorStoreName = Literal["qdrant"]
 SourceName = Literal["github", "gitlab"]
 _SOURCE_LABELS: dict[str, str] = {"github": "GitHub", "gitlab": "GitLab"}
 
@@ -129,11 +131,20 @@ class Settings(BaseSettings):
     ollama_model: str = Field(default="nomic-embed-text", alias="OLLAMA_MODEL")
     ollama_dimensions: int | None = Field(default=None, alias="OLLAMA_DIMENSIONS")
 
-    qdrant_url: str = Field(default="http://localhost:6333", alias="QDRANT_URL")
-    qdrant_collection: str = Field(default="code_symbols", alias="QDRANT_COLLECTION")
-    qdrant_commits_collection: str = Field(
-        default="git_commits", alias="QDRANT_COMMITS_COLLECTION"
+    vector_store: VectorStoreName = Field(default="qdrant", alias="VECTOR_STORE")
+    # The QDRANT_* names predate VECTOR_STORE and stay accepted.
+    symbols_collection: str = Field(
+        default="code_symbols",
+        validation_alias=AliasChoices("SYMBOLS_COLLECTION", "QDRANT_COLLECTION"),
     )
+    commits_collection: str = Field(
+        default="git_commits",
+        validation_alias=AliasChoices(
+            "COMMITS_COLLECTION", "QDRANT_COMMITS_COLLECTION"
+        ),
+    )
+
+    qdrant_url: str = Field(default="http://localhost:6333", alias="QDRANT_URL")
     # Required for Qdrant Cloud or any Qdrant started with service.api_key set.
     qdrant_api_key: SecretStr | None = Field(default=None, alias="QDRANT_API_KEY")
 

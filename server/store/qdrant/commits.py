@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from typing import Any
 
+from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
     Distance,
     FieldCondition,
@@ -13,25 +13,22 @@ from qdrant_client.models import (
     OptimizersConfigDiff,
     PayloadSchemaType,
     PointStruct,
-    ScoredPoint,
     VectorParams,
 )
 
 from server.config import settings
-from server.store.client import WRITE_CONCURRENCY, make_qdrant_client
+from server.store.base import SearchHit
+from server.store.common import WRITE_CONCURRENCY, commit_point_id
+from server.store.qdrant.convert import to_hit
 
 # Points per upsert request, so a large first-time index never sends one huge payload.
 _UPSERT_CHUNK_SIZE = 128
 
 
-def _commit_point_id(service: str, sha: str) -> str:
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{service}:{sha}"))
-
-
-class CommitStore:
-    def __init__(self, dimensions: int) -> None:
-        self._client = make_qdrant_client()
-        self._collection = settings.qdrant_commits_collection
+class QdrantCommitStore:
+    def __init__(self, client: AsyncQdrantClient, dimensions: int) -> None:
+        self._client = client
+        self._collection = settings.commits_collection
         self._dimensions = dimensions
 
     async def ensure_collection(self) -> None:
@@ -118,7 +115,7 @@ class CommitStore:
                 f"for {len(payloads)} commits"
             )
         points = [
-            PointStruct(id=_commit_point_id(service, p["sha"]), vector=v, payload=p)
+            PointStruct(id=commit_point_id(service, p["sha"]), vector=v, payload=p)
             for p, v in zip(payloads, vectors, strict=True)
         ]
         chunks = [
@@ -140,7 +137,7 @@ class CommitStore:
         query_vector: list[float],
         service: str | None = None,
         limit: int = 10,
-    ) -> list[ScoredPoint]:
+    ) -> list[SearchHit]:
         must = []
         if service:
             must.append(FieldCondition(key="service", match=MatchValue(value=service)))
@@ -152,7 +149,7 @@ class CommitStore:
             limit=limit,
             with_payload=True,
         )
-        return result.points
+        return [to_hit(p) for p in result.points]
 
     async def get_commit_count(self, service: str | None = None) -> int:
         must = []
@@ -240,7 +237,7 @@ class CommitStore:
         sem = asyncio.Semaphore(WRITE_CONCURRENCY)
 
         async def _update_one(p: dict[str, Any]) -> None:
-            point_id = _commit_point_id(service, p["sha"])
+            point_id = commit_point_id(service, p["sha"])
             async with sem:
                 await self._client.set_payload(
                     collection_name=self._collection,
@@ -281,6 +278,3 @@ class CommitStore:
                 must=[FieldCondition(key="service", match=MatchValue(value=service))]
             ),
         )
-
-    async def close(self) -> None:
-        await self._client.close()

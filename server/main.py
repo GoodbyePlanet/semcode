@@ -17,18 +17,8 @@ from server.embeddings.bm25 import (
     get_sparse_embedding_provider,
 )
 from server.http_auth import BearerTokenMiddleware
-from server.state import (
-    get_commit_store,
-    get_service_registry,
-    get_store,
-    set_commit_store,
-    set_service_registry,
-    set_store,
-)
-from server.store.client import is_cleartext_remote
-from server.store.commit_store import CommitStore
-from server.store.qdrant import QdrantStore
-from server.store.service_registry import ServiceRegistry
+from server.state import set_commit_store, set_service_registry, set_store
+from server.store.factory import build_stores
 from server.telemetry import (
     make_metrics_middleware,
     setup_telemetry,
@@ -42,12 +32,6 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: MCPServer) -> AsyncIterator[None]:
     logger.info("Starting semcode MCP server...")
-    if settings.qdrant_api_key is not None and is_cleartext_remote(settings.qdrant_url):
-        logger.warning(
-            "QDRANT_API_KEY is set but QDRANT_URL (%s) is plain http to a non-local "
-            "host, so the key is sent in cleartext. Use https://.",
-            settings.qdrant_url,
-        )
     embedder = get_embedding_provider()
     logger.info(
         "Embedding provider: %s (dimensions=%d)",
@@ -55,30 +39,24 @@ async def lifespan(_: MCPServer) -> AsyncIterator[None]:
         embedder.dimensions,
     )
 
-    store = QdrantStore(dimensions=embedder.dimensions)
-    await store.ensure_collection()
-    set_store(store)
-
-    commit_store = CommitStore(dimensions=embedder.dimensions)
-    await commit_store.ensure_collection()
-    set_commit_store(commit_store)
+    stores = build_stores(embedder.dimensions)
+    await stores.symbols.ensure_collection()
+    set_store(stores.symbols)
+    await stores.commits.ensure_collection()
+    set_commit_store(stores.commits)
+    set_service_registry(stores.registry)
 
     # Warm the single BM25 model at startup so the first query does not pay the
     # load cost; indexing and search share this one instance.
     get_sparse_embedding_provider()
 
-    set_service_registry(ServiceRegistry())
-
     logger.info(
-        "Qdrant collections ready. Use `reindex` / `index_history` MCP tools to index services."
+        "Vector store ready (%s). Use `reindex` / `index_history` MCP tools to index "
+        "services.",
+        settings.vector_store,
     )
     yield
-    try:
-        await get_store().close()
-        await get_commit_store().close()
-        await get_service_registry().close()
-    except RuntimeError:
-        pass
+    await stores.close()
     await close_embedding_provider()
     await close_sparse_embedding_provider()
     shutdown_telemetry()

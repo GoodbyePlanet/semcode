@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from qdrant_client.models import SparseVector
 
 from server.config import ServiceConfig, settings
 from server.embeddings import get_embedding_provider
@@ -23,9 +22,9 @@ from server.indexer.sources.factory import get_source
 from server.parser.base import CodeSymbol, ParseError
 from server.parser.registry import parse_file
 from server.state import get_reindex_lock, get_service_registry
-from server.store.client import WRITE_CONCURRENCY
-from server.store.qdrant import SYMBOL_TOKENS_FIELD, QdrantStore
-from server.store.service_registry import ServiceRegistry, load_effective_services
+from server.store.base import ServiceRegistry, SparseVector, SymbolStore
+from server.store.common import SYMBOL_TOKENS_FIELD, WRITE_CONCURRENCY
+from server.store.services import load_effective_services
 from server.telemetry import (
     FILE_EMPTY,
     FILE_FAILED,
@@ -45,7 +44,7 @@ _FETCH_CONCURRENCY = 10
 # Parsed files waiting to be embedded. Bounds peak memory and applies
 # backpressure to the fetchers while a batch is embedding.
 _PARSED_QUEUE_SIZE = 20
-# Concurrent Qdrant write round-trips come from WRITE_CONCURRENCY. Each file's own
+# Concurrent store write round-trips come from WRITE_CONCURRENCY. Each file's own
 # upsert-then-delete stays ordered; only different files overlap, and their point
 # ids never collide.
 # Used when the provider does not declare a batch_size (duck-typed test stubs).
@@ -280,7 +279,7 @@ def _split_by_file(
 
 class IndexPipeline:
     def __init__(
-        self, store: QdrantStore, registry: ServiceRegistry | None = None
+        self, store: SymbolStore, registry: ServiceRegistry | None = None
     ) -> None:
         self._store = store
         self._embedder: EmbeddingProvider = get_embedding_provider()
@@ -409,7 +408,7 @@ class IndexPipeline:
         """Writes a batch's files concurrently, returning the symbols written.
 
         Safe to overlap because each file's own upsert-then-delete stays ordered
-        and `_symbol_point_id` includes the file path, so two files can never
+        and `symbol_point_id` includes the file path, so two files can never
         touch the same point.
         """
         sem = asyncio.Semaphore(WRITE_CONCURRENCY)

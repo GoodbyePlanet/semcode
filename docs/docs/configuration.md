@@ -86,13 +86,19 @@ Used when `EMBEDDINGS_PROVIDER=ollama`. Requires a running [Ollama](https://olla
 | `OLLAMA_MODEL` | `nomic-embed-text` | Model name. Known models and dims: `nomic-embed-text` (768), `mxbai-embed-large` (1024), `all-minilm` (384), `snowflake-arctic-embed` (1024), `bge-m3` (1024). |
 | `OLLAMA_DIMENSIONS` | `None` | Required for unknown models — set to the model's output dimension. |
 
+### Vector store
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VECTOR_STORE` | `qdrant` | Vector database backend. `qdrant` is the only one available today. |
+| `SYMBOLS_COLLECTION` | `code_symbols` | Collection name for code symbol vectors. The older `QDRANT_COLLECTION` is still accepted. |
+| `COMMITS_COLLECTION` | `git_commits` | Collection name for git commit history vectors. The older `QDRANT_COMMITS_COLLECTION` is still accepted. |
+
 ### Qdrant
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant server URL |
-| `QDRANT_COLLECTION` | `code_symbols` | Collection name for code symbol vectors |
-| `QDRANT_COMMITS_COLLECTION` | `git_commits` | Collection name for git commit history vectors |
 | `QDRANT_API_KEY` | `None` | API key sent as the `api-key` header. Required for Qdrant Cloud or any Qdrant started with `service.api_key`. Use an `https://` `QDRANT_URL` when Qdrant is on another host: semcode logs a warning at startup if the key would go over plain http to a non-local host. With the bundled `docker-compose.yaml`, the same `.env` value also turns on auth for the `qdrant` service, and `make qdrant-clean` sends it too. |
 
 ### MCP Server
@@ -189,7 +195,7 @@ adds that workflow to its own CI, and every merge to `main`/`master` both regist
 no central file to edit.
 
 **Where it's stored**: registrations are persisted in a dedicated Qdrant collection (`service_registry`) via
-`ServiceRegistry` (`server/store/service_registry.py`), not a file — this is what makes them survive server
+`QdrantServiceRegistry` (`server/store/qdrant/registry.py`), not a file — this is what makes them survive server
 restarts and, unlike `config.yaml`, safe to write to from an unattended, unauthenticated HTTP request without
 needing a writable file mount.
 
@@ -228,7 +234,7 @@ App installed org-wide (`Contents: read`, all repositories) avoids that upkeep.
 
 ## Startup Validation
 
-`QdrantStore.ensure_collection()` runs in the server's **lifespan context** (`server/main.py:39`) — at boot, before any requests are served. If the Qdrant collection already exists, its vector dimension is compared against the configured provider's `dimensions` value. A mismatch raises:
+`QdrantStore.ensure_collection()` runs in the server's **lifespan context** (`server/main.py`) — at boot, before any requests are served. If the Qdrant collection already exists, its vector dimension is compared against the configured provider's `dimensions` value. A mismatch raises:
 
 ```
 RuntimeError: Qdrant collection 'code_symbols' was created with vector size 768,

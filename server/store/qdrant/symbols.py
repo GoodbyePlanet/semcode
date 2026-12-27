@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
+from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import (
     Distance,
     FieldCondition,
@@ -16,55 +16,34 @@ from qdrant_client.models import (
     PayloadSchemaType,
     PointStruct,
     Prefetch,
-    ScoredPoint,
     SparseIndexParams,
-    SparseVector,
     SparseVectorParams,
     TextIndexParams,
     TextIndexType,
     TokenizerType,
     VectorParams,
 )
+from qdrant_client.models import SparseVector as QdrantSparseVector
 
 from server.config import settings
-from server.store.client import make_qdrant_client
-
-# Payload field holding the tokenized form of symbol_name (original identifier plus
-# its camelCase/snake_case subwords). Backed by a full-text index so partial-name
-# lookups are served by Qdrant instead of a client-side scan.
-SYMBOL_TOKENS_FIELD = "symbol_name_tokens"
-
-FUZZY_MATCH_LIMIT = 50
-
-
-def _rank_by_name(points: list[ScoredPoint], name: str) -> list[ScoredPoint]:
-    """Exact name matches first, then prefix matches, then the rest.
-
-    Qdrant returns scrolled points in point-id order, which would otherwise bury an
-    exact hit underneath incidental partial matches.
-    """
-    name_lower = name.lower()
-
-    def rank(point: ScoredPoint) -> int:
-        symbol_name = (point.payload.get("symbol_name") or "").lower()
-        if symbol_name == name_lower:
-            return 0
-        return 1 if symbol_name.startswith(name_lower) else 2
-
-    return sorted(points, key=rank)
+from server.store.base import SearchHit, SparseVector
+from server.store.common import (
+    FUZZY_MATCH_LIMIT,
+    SYMBOL_TOKENS_FIELD,
+    rank_by_name,
+    symbol_point_id,
+)
+from server.store.qdrant.convert import to_hit
 
 
-def _symbol_point_id(
-    service: str, file_path: str, symbol_name: str, start_line: int
-) -> str:
-    key = f"{service}:{file_path}:{symbol_name}:{start_line}"
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, key))
+def _to_qdrant_sparse(vector: SparseVector) -> QdrantSparseVector:
+    return QdrantSparseVector(indices=vector.indices, values=vector.values)
 
 
 class QdrantStore:
-    def __init__(self, dimensions: int) -> None:
-        self._client = make_qdrant_client()
-        self._collection = settings.qdrant_collection
+    def __init__(self, client: AsyncQdrantClient, dimensions: int) -> None:
+        self._client = client
+        self._collection = settings.symbols_collection
         self._dimensions = dimensions
 
     async def ensure_collection(self) -> None:
@@ -146,7 +125,7 @@ class QdrantStore:
         points = []
         point_ids = []
         for chunk, dense, sparse in zip(chunks, dense_vectors, sparse_vectors):
-            point_id = _symbol_point_id(
+            point_id = symbol_point_id(
                 chunk["service"],
                 chunk["file_path"],
                 chunk["symbol_name"],
@@ -156,7 +135,10 @@ class QdrantStore:
             points.append(
                 PointStruct(
                     id=point_id,
-                    vector={"text-dense": dense, "text-sparse": sparse},
+                    vector={
+                        "text-dense": dense,
+                        "text-sparse": _to_qdrant_sparse(sparse),
+                    },
                     payload=chunk,
                 )
             )
@@ -261,7 +243,7 @@ class QdrantStore:
         limit: int = 10,
         service: str | None = None,
         chunk_tier: str | None = None,
-    ) -> list[ScoredPoint]:
+    ) -> list[SearchHit]:
         must = []
         if service:
             must.append(FieldCondition(key="service", match=MatchValue(value=service)))
@@ -281,17 +263,19 @@ class QdrantStore:
                     filter=query_filter,
                 ),
                 Prefetch(
-                    query=sparse_vector,
+                    query=_to_qdrant_sparse(sparse_vector),
                     using="text-sparse",
                     limit=limit * 2,
                     filter=query_filter,
                 ),
             ],
+            # Qdrant's built-in constant is RRF_K. RrfQuery could state it explicitly,
+            # but older servers don't support that.
             query=FusionQuery(fusion=Fusion.RRF),
             limit=limit,
             with_payload=True,
         )
-        return result.points
+        return [to_hit(p) for p in result.points]
 
     async def find_by_name(
         self,
@@ -300,7 +284,7 @@ class QdrantStore:
         service: str | None = None,
         chunk_tier: str | None = None,
         exact: bool = False,
-    ) -> list[ScoredPoint]:
+    ) -> list[SearchHit]:
         must = []
         if exact:
             must.append(FieldCondition(key="symbol_name", match=MatchValue(value=name)))
@@ -325,7 +309,7 @@ class QdrantStore:
                 with_payload=True,
                 with_vectors=False,
             )
-            return list(results)
+            return [to_hit(r) for r in results]
 
         token_filter = Filter(
             must=[
@@ -340,7 +324,7 @@ class QdrantStore:
             with_payload=True,
             with_vectors=False,
         )
-        matches = list(results)
+        matches = [to_hit(r) for r in results]
         if not matches:
             # Two distinct cases reach here, both indistinguishable from an empty
             # MatchText result:
@@ -350,11 +334,11 @@ class QdrantStore:
             #      indexes token *prefixes*, so Qdrant returns nothing for these —
             #      it does not resolve them server-side.
             matches = await self._find_by_name_scanning(name, base_filter)
-        return _rank_by_name(matches, name)
+        return rank_by_name(matches, name)
 
     async def _find_by_name_scanning(
         self, name: str, base_filter: Filter | None
-    ) -> list[ScoredPoint]:
+    ) -> list[SearchHit]:
         """Substring fallback: scrolls the collection and matches in Python.
 
         Pre-#72 behaviour, retained for collections indexed before
@@ -365,7 +349,7 @@ class QdrantStore:
         collections, not a rounding error.
         """
         name_lower = name.lower()
-        matches: list[ScoredPoint] = []
+        matches: list[SearchHit] = []
         offset = None
         while len(matches) < FUZZY_MATCH_LIMIT:
             batch, offset = await self._client.scroll(
@@ -377,7 +361,7 @@ class QdrantStore:
                 with_vectors=False,
             )
             matches.extend(
-                r
+                to_hit(r)
                 for r in batch
                 if name_lower in (r.payload.get("symbol_name") or "").lower()
             )
@@ -446,6 +430,3 @@ class QdrantStore:
             "status": str(info.status),
             "vector_size": self._dimensions,
         }
-
-    async def close(self) -> None:
-        await self._client.close()
