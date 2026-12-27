@@ -10,6 +10,20 @@ Entries from `1.2.0` onward are generated automatically by
 The `0.1.0` – `1.1.0` entries below were reconstructed by hand from Git history, because the project had no
 tags, releases, or changelog before `1.1.0`.
 
+## [1.14.0](https://github.com/GoodbyePlanet/semcode/compare/v1.13.5...v1.14.0) (2026-12-27)
+
+
+### Features
+
+* Milvus vector store backend ([#218](https://github.com/GoodbyePlanet/semcode/issues/218)) ([c7621d2](https://github.com/GoodbyePlanet/semcode/commit/c7621d28037f9fb9fbaec550c51fcd4abb1319a4))
+* PostgreSQL + pgvector vector store backend ([#216](https://github.com/GoodbyePlanet/semcode/issues/216)) ([902a047](https://github.com/GoodbyePlanet/semcode/commit/902a047c94fa6b0a8a424d7636ade882c1ff948e)), refs [#178](https://github.com/GoodbyePlanet/semcode/issues/178)
+* run semcode on PostgreSQL + pgvector with Docker ([#217](https://github.com/GoodbyePlanet/semcode/issues/217)) ([469fb6a](https://github.com/GoodbyePlanet/semcode/commit/469fb6a05eadbfbf7a95cc47364e9ee623371e85))
+
+
+### Code Refactoring
+
+* vector store abstraction behind VECTOR_STORE ([#213](https://github.com/GoodbyePlanet/semcode/issues/213)) ([01f696b](https://github.com/GoodbyePlanet/semcode/commit/01f696b34eda6d210cbbaf5829e44580f625441d))
+
 ## [1.13.5](https://github.com/GoodbyePlanet/semcode/compare/v1.13.4...v1.13.5) (2026-12-27)
 
 
