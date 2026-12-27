@@ -34,6 +34,8 @@ uv run pytest tests/test_pipeline.py   # a single file
 - `tests/test_pipeline.py`, `tests/test_store.py`, `tests/test_git_history.py` — indexing pipeline and Qdrant store
 - `tests/test_reindex_route.py` — HTTP route tests
 - `tests/embeddings/` — embedding provider tests
+- `tests/store_contract/` — behaviour every vector store backend must share (ranking, filters, name lookup). Skipped
+  unless `TEST_QDRANT_URL` points at a Qdrant server; `make test-contract` starts a throwaway one in Docker and runs them
 
 Async tests use `asyncio_mode = "auto"` (pytest-asyncio), and HTTP calls are mocked with `respx`.
 
@@ -47,7 +49,7 @@ server/
 ├── parser/          # Tree-sitter parsers, one file per language
 ├── embeddings/      # Pluggable dense providers (Jina/Voyage/OpenAI/Ollama) + BM25 sparse + code identifier tokenizer
 ├── indexer/         # GitHub fetcher, code indexing pipeline, git history pipeline
-├── store/           # Qdrant vector stores (code_symbols hybrid + git_commits dense + service registry)
+├── store/           # Vector store protocols and backend factory; qdrant/ holds the Qdrant backend
 ├── tools/           # MCP tool implementations (search, index, history, admin)
 ├── prompts/         # MCP prompt templates (service_overview, system_design_overview)
 └── routes/          # HTTP routes (reindex, reindex-history)

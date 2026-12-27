@@ -14,10 +14,18 @@ export COMPOSE_FILE := docker-compose.yaml$(if $(OBSERVABILITY_OVERLAY),:$(OBSER
 COMPOSE_WITH_CONFIG := -f docker-compose.yaml -f docker-compose.config-yaml.yml $(if $(OBSERVABILITY_OVERLAY),-f $(OBSERVABILITY_OVERLAY))
 GRAFANA_URL     := http://localhost:3000
 
-.PHONY: qdrant-clean qdrant-dashboard index-code index-history docker-build \
+.PHONY: test-contract qdrant-clean qdrant-dashboard index-code index-history docker-build \
         docker-build-restart docker-build-restart-jina docker-up docker-up-jina docker-logs docker-logs-semcode \
         docker-build-restart-with-config docker-build-restart-jina-with-config docker-up-with-config docker-up-jina-with-config \
         docker-up-observability observability-down grafana-dashboard claude-otel
+
+# Runs the vector store contract tests against a throwaway Qdrant on its own port, so an
+# index on the default port is never involved.
+test-contract:
+	@docker run -d --rm --name semcode-test-qdrant -p 127.0.0.1:16334:6333 qdrant/qdrant:v1.21.0 >/dev/null
+	@trap 'docker stop semcode-test-qdrant >/dev/null' EXIT; \
+	curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:16334/readyz >/dev/null && \
+	TEST_QDRANT_URL=http://localhost:16334 uv run --frozen pytest tests/store_contract -q
 
 qdrant-clean:
 	curl -sf $(QDRANT_AUTH) -X DELETE $(QDRANT_URL)/collections/code_symbols && \

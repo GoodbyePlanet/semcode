@@ -19,6 +19,7 @@ uv sync --group dev       # include test/dev deps
 uv run pytest                          # all tests
 uv run pytest tests/parser/            # parser tests only
 uv run pytest tests/test_pipeline.py   # single test file
+make test-contract                     # vector store contract tests, on a throwaway Qdrant (Docker)
 
 # Docker (Qdrant + optional local Jina TEI)
 make docker-up            # hosted embeddings provider
@@ -113,6 +114,7 @@ tests/
 ├── parser/               # snapshot tests per language (24 files)
 ├── fixtures/             # canonical code samples for parser tests
 ├── embeddings/           # embedding provider tests
+├── store_contract/       # behaviour every vector store backend must share; needs a real server
 ├── test_pipeline.py      # indexing pipeline integration
 ├── test_store.py         # Qdrant store operations
 ├── test_reindex_route.py # HTTP endpoint tests
