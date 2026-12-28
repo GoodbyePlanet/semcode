@@ -14,7 +14,7 @@
 [![mcpmarket.com](https://img.shields.io/badge/listed_on-mcpmarket.com-lightgrey)](https://mcpmarket.com/server/semcode)
 [![mcp.so](https://img.shields.io/badge/listed_on-mcp.so-lightgrey)](https://mcp.so/servers/semcode)
 
-[Quick start](#-quick-start) · [Features](#-features) · [MCP tools](#-mcp-tools) · [Docs](https://goodbyeplanet.github.io/semcode/) · [Blog](https://blog.goodbyeplanet.dev/post/mcp-rag-semantic-code-search/)
+[Quick start](#-quick-start) · [Features](#-features) · [Vector databases](#-vector-databases) · [MCP tools](#-mcp-tools) · [Docs](https://goodbyeplanet.github.io/semcode/) · [Blog](https://blog.goodbyeplanet.dev/post/mcp-rag-semantic-code-search/)
 
 </div>
 
@@ -49,10 +49,10 @@ flowchart LR
 ```
 
 semcode fetches files from GitHub, splits them into symbols (functions, classes, methods, components) with
-Tree-sitter, and stores two vectors per symbol in Qdrant, PostgreSQL or Milvus: a dense semantic embedding and a BM25 vector over
-code-identifier subwords (`getUserById` → `get`, `user`, `by`, `id`). Queries run both and fuse the rankings with
-Reciprocal Rank Fusion, so natural language *and* exact symbol names work. Indexing is incremental — unchanged
-files are skipped by Git blob SHA, and deleted files are cleaned up.
+Tree-sitter, and stores two vectors per symbol in [Qdrant, PostgreSQL or Milvus](#-vector-databases): a dense
+semantic embedding and a BM25 vector over code-identifier subwords (`getUserById` → `get`, `user`, `by`, `id`).
+Queries run both and fuse the rankings with Reciprocal Rank Fusion, so natural language *and* exact symbol names
+work. Indexing is incremental — unchanged files are skipped by Git blob SHA, and deleted files are cleaned up.
 
 → Deep dive: [ingestion](https://goodbyeplanet.github.io/semcode/ingestion) ·
 [dense vectors](https://goodbyeplanet.github.io/semcode/dense-vectors) ·
@@ -90,9 +90,9 @@ claude mcp add --transport http semcode http://localhost:8090/mcp
 ```
 
 That's it. Prefer a hosted embedding provider (Voyage, OpenAI, Jina API) or Ollama? Set `EMBEDDINGS_PROVIDER`
-in `.env` and run `make docker-up` instead. Already on PostgreSQL? Add `PGVECTOR=1` to keep the index in
-[pgvector instead of Qdrant](https://goodbyeplanet.github.io/semcode/storage), or `MILVUS=1` for Milvus. Want a curated list of repos in a `config.yaml`, or to run without
-Docker? See [Deployment](https://goodbyeplanet.github.io/semcode/deployment).
+in `.env` and run `make docker-up` instead. Rather use PostgreSQL or Milvus than Qdrant? See
+[Vector databases](#-vector-databases). Want a curated list of repos in a `config.yaml`, or to run without Docker?
+See [Deployment](https://goodbyeplanet.github.io/semcode/deployment).
 
 ## 💬 Using it
 
@@ -115,6 +115,7 @@ Ask your agent in plain English:
   CSS, XML. Parsers extract Spring stereotypes and HTTP routes, FastAPI/Pydantic, ASP.NET, Rails,
   Laravel/Symfony, React/SwiftUI/Flutter widgets and more.
 - **Pluggable embeddings.** Jina (local TEI or hosted API), Voyage, OpenAI or Ollama.
+- **Pluggable vector database.** Qdrant by default, or [PostgreSQL + pgvector or Milvus](#-vector-databases).
 - **CI-friendly.** Streaming NDJSON [reindex endpoints](https://goodbyeplanet.github.io/semcode/http-api) for
   pipelines and schedulers.
 - **Observability (opt-in).** OpenTelemetry metrics and traces for tool calls, embedding tokens and indexing runs,
@@ -122,6 +123,22 @@ Ask your agent in plain English:
   token and cost data. See [Observability](https://goodbyeplanet.github.io/semcode/observability).
 - **GitHub Enterprise Server** support via `GITHUB_API_URL`.
 - **GitLab** (gitlab.com and self-managed) per service via `source: gitlab`, `GITLAB_TOKEN` and `GITLAB_API_URL`.
+
+## 🗄 Vector databases
+
+Search works the same way on all three, so pick the one that fits what you already run:
+
+|                     | Qdrant (default)                                          | PostgreSQL + pgvector                      | Milvus                                 |
+|---------------------|-----------------------------------------------------------|--------------------------------------------|----------------------------------------|
+| Choose it when      | You want the simplest setup                               | You already run PostgreSQL                 | You already run Milvus                 |
+| Start with Docker   | `make docker-up`                                          | `make docker-up PGVECTOR=1`                | `make docker-up MILVUS=1`              |
+| Use your own server | `QDRANT_URL` (outside Docker Compose, which sets its own) | `VECTOR_STORE=pgvector` and `PGVECTOR_DSN` | `VECTOR_STORE=milvus` and `MILVUS_URI` |
+| Needs               | Any recent Qdrant                                         | pgvector 0.8.0+ with `pg_trgm`             | Milvus 2.6.2+ (not Milvus Lite)        |
+
+`PGVECTOR=1` and `MILVUS=1` work with any `docker-*` target, including `make docker-up-jina`. Switching databases
+starts with an empty index, so run a full reindex afterwards. Details:
+[Storage](https://goodbyeplanet.github.io/semcode/storage) ·
+[settings](https://goodbyeplanet.github.io/semcode/configuration#vector-store)
 
 ## 🛠 MCP tools
 
@@ -197,8 +214,9 @@ Add an entry to the client's MCP config:
 <details>
 <summary><b>stdio</b> — the client spawns the server</summary>
 
-Needs Qdrant reachable (e.g. `docker compose up -d qdrant`) and dependencies installed (`uv sync`).
-`GITHUB_TOKEN`, `QDRANT_URL` and the embedding variables are still read from `.env` in the project directory.
+Needs the vector database reachable (e.g. `docker compose up -d qdrant`) and dependencies installed: `uv sync`, plus
+`--extra pgvector` or `--extra milvus` if you use one of those. `GITHUB_TOKEN`, the vector database settings and the
+embedding variables are still read from `.env` in the project directory.
 
 ```bash
 claude mcp add semcode --transport stdio --env MCP_TRANSPORT=stdio \
